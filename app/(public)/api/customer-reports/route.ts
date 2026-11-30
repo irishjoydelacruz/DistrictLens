@@ -4,6 +4,7 @@ import crypto from "crypto"
 
 const MAX_PER_WINDOW = 5
 const WINDOW_MS = 10 * 60 * 1000
+const COOLDOWN_MS = 3 * 60 * 1000
 const DUPLICATE_DAYS = 7
 
 const admin = createClient(
@@ -29,6 +30,23 @@ async function verifyTurnstile(token: string, ip: string) {
   return data.success === true
 }
 
+// "45 seconds" / "1 minute" / "4 minutes"
+function formatWait(seconds: number) {
+  if (seconds < 60) {
+    const s = Math.max(1, seconds)
+    return `${s} second${s === 1 ? "" : "s"}`
+  }
+  const m = Math.ceil(seconds / 60)
+  return `${m} minute${m === 1 ? "" : "s"}`
+}
+
+function tooManyRequests(waitSeconds: number, message: string) {
+  return NextResponse.json(
+    { error: message },
+    { status: 429, headers: { "Retry-After": String(waitSeconds) } },
+  )
+}
+
 export async function POST(req: Request) {
   const body = await req.json().catch(() => null)
   if (!body) {
@@ -37,31 +55,80 @@ export async function POST(req: Request) {
 
   const ip =
     req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown"
-  const sourceHash = crypto
-    .createHash("sha256")
-    .update(ip + process.env.RATE_LIMIT_SALT)
-    .digest("hex")
 
-  // 1. Rate limit
-  const since = new Date(Date.now() - WINDOW_MS).toISOString()
-  const { count } = await admin
-    .from("submission_attempts")
-    .select("*", { count: "exact", head: true })
-    .eq("source_hash", sourceHash)
-    .gte("created_at", since)
-
-  if ((count ?? 0) >= MAX_PER_WINDOW) {
+  // Per-tao ang limit: base sa contact number (naka-hash), hindi sa IP.
+  // Ina-normalize para pareho ang bilang ng 0912..., +63912... at 63912...
+  const contact = typeof body.contact === "string" ? body.contact : ""
+  const digits = contact.replace(/\D/g, "")
+  if (digits.length < 7) {
     return NextResponse.json(
-      {
-        error:
-          "You have submitted several reports within a short period. Please try again later.",
-      },
-      { status: 429 },
+      { error: "Please enter a valid contact number." },
+      { status: 400 },
     )
   }
-  await admin.from("submission_attempts").insert({ source_hash: sourceHash })
+  const normalizedContact = digits.startsWith("63")
+    ? "0" + digits.slice(2)
+    : digits
 
-  // 2. Turnstile
+  const sourceHash = crypto
+    .createHash("sha256")
+    .update(normalizedContact + process.env.RATE_LIMIT_SALT)
+    .digest("hex")
+
+  const now = Date.now()
+
+  // 1. Cooldown: isang successful report lang kada COOLDOWN_MS
+  const { data: lastSuccess, error: cooldownError } = await admin
+    .from("submission_attempts")
+    .select("created_at")
+    .eq("source_hash", sourceHash)
+    .eq("succeeded", true)
+    .gte("created_at", new Date(now - COOLDOWN_MS).toISOString())
+    .order("created_at", { ascending: false })
+    .limit(1)
+
+  if (cooldownError) {
+    console.error("Rate limit: cooldown query failed:", cooldownError)
+  }
+
+  if (lastSuccess?.[0]) {
+    const waitSec = Math.ceil(
+      (new Date(lastSuccess[0].created_at).getTime() + COOLDOWN_MS - now) /
+        1000,
+    )
+    return tooManyRequests(
+      waitSec,
+      `Your report was just sent. Please wait ${formatWait(waitSec)} before sending another one.`,
+    )
+  }
+
+  // 2. Rate limit: MAX_PER_WINDOW attempts kada WINDOW_MS.
+  // Kinukuha ang pinakabagong MAX na attempts; kapag puno, ang pinakamatanda
+  // sa kanila ang magpapalaya ng slot kapag lumampas na sa window.
+  const { data: recent, error: recentError } = await admin
+    .from("submission_attempts")
+    .select("created_at")
+    .eq("source_hash", sourceHash)
+    .gte("created_at", new Date(now - WINDOW_MS).toISOString())
+    .order("created_at", { ascending: false })
+    .limit(MAX_PER_WINDOW)
+
+  if (recentError) {
+    console.error("Rate limit: window query failed:", recentError)
+  }
+
+  if ((recent?.length ?? 0) >= MAX_PER_WINDOW) {
+    const oldest = recent![MAX_PER_WINDOW - 1].created_at
+    const waitSec = Math.ceil(
+      (new Date(oldest).getTime() + WINDOW_MS - now) / 1000,
+    )
+    return tooManyRequests(
+      waitSec,
+      `You have sent several reports in a short time. Please try again in ${formatWait(waitSec)}.`,
+    )
+  }
+
+  // 3. Turnstile (hindi nabibilang sa limit kapag pumalya)
   if (!body.turnstileToken || !(await verifyTurnstile(body.turnstileToken, ip))) {
     return NextResponse.json(
       { error: "Verification failed. Please try again." },
@@ -69,7 +136,18 @@ export async function POST(req: Request) {
     )
   }
 
-  // 3. Save gamit ang existing RPC
+  // Bilangin ang attempt na ito (pumasa na sa Turnstile)
+  const { data: attempt, error: attemptError } = await admin
+    .from("submission_attempts")
+    .insert({ source_hash: sourceHash })
+    .select("id")
+    .single()
+
+  if (attemptError) {
+    console.error("Rate limit: cannot save attempt:", attemptError)
+  }
+
+  // 4. Save gamit ang existing RPC
   const address = body.address?.trim() || null
 
   const { data: tracking, error } = await admin.rpc("submit_customer_report", {
@@ -94,7 +172,19 @@ export async function POST(req: Request) {
     )
   }
 
-  // 4. Duplicate check (hindi nito hinaharang ang report kapag pumalya)
+  // Successful na ang report, kaya ito lang ang magti-trigger ng cooldown
+  if (attempt) {
+    const { error: successError } = await admin
+      .from("submission_attempts")
+      .update({ succeeded: true })
+      .eq("id", attempt.id)
+
+    if (successError) {
+      console.error("Rate limit: cannot mark attempt as succeeded:", successError)
+    }
+  }
+
+  // 5. Duplicate check (hindi nito hinaharang ang report kapag pumalya)
   try {
     if (address && body.incidentType !== "Not sure") {
       const cutoff = new Date(

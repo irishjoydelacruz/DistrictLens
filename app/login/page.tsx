@@ -21,6 +21,11 @@ const btnPrimary =
 // How long the success popup stays before going to the next page.
 const SUCCESS_REDIRECT_MS = 1800;
 
+// Login cooldown: after this many failed attempts, the button is locked.
+const MAX_FAILED_ATTEMPTS = 5;
+const COOLDOWN_SECONDS = 60;
+const LOCK_KEY = "login-lock-until";
+
 // Hero wave styles (same as the public home page).
 const heroWaveCss = `
 .hero-waves {
@@ -72,6 +77,11 @@ function LoginForm() {
   // Set after a successful login: shows the success popup, then goes here.
   const [redirectTo, setRedirectTo] = useState<string | null>(null);
 
+  // Cooldown after too many failed attempts.
+  const [failedAttempts, setFailedAttempts] = useState(0);
+  const [lockUntil, setLockUntil] = useState<number | null>(null);
+  const [secondsLeft, setSecondsLeft] = useState(0);
+
   const noticeParam = searchParams.get("notice");
   const notice =
     noticeParam === "reset"
@@ -97,8 +107,59 @@ function LoginForm() {
     return () => window.clearTimeout(timer);
   }, [redirectTo]);
 
+  // Restore the lock if the page was refreshed during a cooldown.
+  useEffect(() => {
+    try {
+      const saved = Number(localStorage.getItem(LOCK_KEY));
+      if (saved > Date.now()) setLockUntil(saved);
+    } catch {
+      // Storage is not available. The cooldown just will not survive a refresh.
+    }
+  }, []);
+
+  // Countdown. It is computed from the clock, so it stays correct even when
+  // the browser slows down timers in a background tab.
+  useEffect(() => {
+    if (!lockUntil) return;
+
+    const tick = () => {
+      const left = Math.ceil((lockUntil - Date.now()) / 1000);
+
+      if (left <= 0) {
+        setLockUntil(null);
+        setSecondsLeft(0);
+        setFailedAttempts(0);
+        setError("");
+        try {
+          localStorage.removeItem(LOCK_KEY);
+        } catch {
+          // Ignore: storage is not available.
+        }
+        return;
+      }
+
+      setSecondsLeft(left);
+    };
+
+    tick();
+    const id = window.setInterval(tick, 1000);
+    return () => window.clearInterval(id);
+  }, [lockUntil]);
+
+  function startCooldown() {
+    const until = Date.now() + COOLDOWN_SECONDS * 1000;
+    setLockUntil(until);
+    try {
+      localStorage.setItem(LOCK_KEY, String(until));
+    } catch {
+      // Ignore: storage is not available.
+    }
+  }
+
   async function handleLogin(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (lockUntil) return;
+
     setError("");
     setLoading(true);
 
@@ -120,7 +181,26 @@ function LoginForm() {
       });
 
       if (loginError) {
-        setError("Invalid email or password.");
+        if (
+          loginError.status === 429 ||
+          loginError.code === "over_request_rate_limit"
+        ) {
+          // The server (Supabase Auth) blocked us for too many requests.
+          setError("Too many login attempts. Please wait before trying again.");
+          startCooldown();
+        } else {
+          const next = failedAttempts + 1;
+          setFailedAttempts(next);
+
+          if (next >= MAX_FAILED_ATTEMPTS) {
+            setError(
+              "Too many failed attempts. Please wait before trying again."
+            );
+            startCooldown();
+          } else {
+            setError("Invalid email or password.");
+          }
+        }
         return;
       }
 
@@ -584,10 +664,16 @@ function LoginForm() {
                 {/* LOGIN BUTTON */}
                 <button
                   type="submit"
-                  disabled={loading || redirectTo !== null}
+                  disabled={loading || redirectTo !== null || lockUntil !== null}
                   className={`${btnPrimary} cursor-pointer shadow-md transition-all hover:brightness-110`}
                 >
-                  {loading ? "Logging in..." : "LOGIN"}
+                  {lockUntil
+                    ? `Try again in ${Math.floor(secondsLeft / 60)}:${String(
+                        secondsLeft % 60
+                      ).padStart(2, "0")}`
+                    : loading
+                    ? "Logging in..."
+                    : "LOGIN"}
                 </button>
               </form>
 
