@@ -5,6 +5,33 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 
+// Hero wave styles (same as the public home page and the login page).
+const heroWaveCss = `
+.hero-waves {
+  display: block;
+  width: 100%;
+  height: 64px;
+  margin-bottom: -2px;
+}
+@media (min-width: 1024px) {
+  .hero-waves { height: 110px; }
+}
+.hero-parallax > use {
+  animation: hero-wave-move 25s cubic-bezier(0.55, 0.5, 0.45, 0.5) infinite;
+}
+.hero-parallax > use:nth-child(1) { animation-delay: -2s; animation-duration: 7s; }
+.hero-parallax > use:nth-child(2) { animation-delay: -3s; animation-duration: 10s; }
+.hero-parallax > use:nth-child(3) { animation-delay: -4s; animation-duration: 13s; }
+.hero-parallax > use:nth-child(4) { animation-delay: -5s; animation-duration: 20s; }
+@keyframes hero-wave-move {
+  0%   { transform: translate3d(-90px, 0, 0); }
+  100% { transform: translate3d(85px, 0, 0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hero-parallax > use { animation: none; }
+}
+`;
+
 export default function SignupPage() {
   const router = useRouter();
 
@@ -513,62 +540,61 @@ export default function SignupPage() {
           </div>
 
           {/* RIGHT SIDE - BRANDING SECTION */}
-          <section className="relative hidden h-full min-h-0 flex-col items-center justify-center overflow-hidden border-l border-[#123D73]/20 bg-linear-to-br from-[#E6F0FA] via-[#DDF0F8] to-[#C6E9F5] px-8 py-10 text-center min-[768px]:flex">
-            {/* SOFT GLOW BEHIND LOGO */}
-            <div
-              className="pointer-events-none absolute left-1/2 top-1/2 h-96 w-96 -translate-x-1/2 translate-y-[-65%] rounded-full bg-white/60 blur-3xl"
-              aria-hidden="true"
-            />
+          <section className="relative hidden h-full min-h-0 flex-col items-center justify-center overflow-hidden border-l border-[#123D73]/20 bg-white px-8 pb-28 pt-10 text-center min-[768px]:flex">
+            <style>{heroWaveCss}</style>
 
             {/* LOGO */}
-            <div className="relative mx-auto mb-5 h-36 w-36 sm:h-40 sm:w-40 lg:h-48 lg:w-48">
+            <div className="relative z-10 mx-auto mb-5 h-32 w-32 lg:h-40 lg:w-40 xl:h-44 xl:w-44">
               <Image
                 src="/images/districtlenslogo.png"
                 alt="DistrictLens Logo"
                 fill
                 priority
-                sizes="(max-width: 1024px) 160px, 192px"
+                sizes="(max-width: 1280px) 160px, 176px"
                 className="object-contain"
               />
             </div>
 
             {/* BRAND NAME */}
-            <h1 className="relative text-4xl font-black tracking-tight lg:text-5xl">
-              <span className="text-[#123D73]">District</span>
-              <span className="text-[#007AA3]">Lens</span>
+            <h1 className="relative z-10 text-3xl font-black tracking-tight text-[#123D73] lg:text-4xl xl:text-5xl">
+              DistrictLens
             </h1>
 
             {/* BRAND TAGLINE */}
-            <p className="relative mt-6 text-base font-semibold tracking-wide text-[#123D73] lg:text-lg">
-              Monitor
-              <span className="mx-3 text-[#007AA3]">╼</span>
-              Report
-              <span className="mx-3 text-[#007AA3]">╼</span>
-              Locate
+            <p className="relative z-10 mt-4 flex flex-wrap items-center justify-center gap-2.5 text-base font-semibold tracking-wide text-[#123D73] lg:text-lg xl:text-xl">
+              <span>Monitor</span>
+              <span>╼</span>
+              <span>Report</span>
+              <span>╼</span>
+              <span>Locate</span>
             </p>
 
             {/* DESCRIPTION */}
-            <p className="relative mt-4 max-w-md text-sm font-medium leading-relaxed text-slate-700 lg:text-base">
+            <p className="relative z-10 mt-2 max-w-xs text-sm font-medium leading-5 text-slate-600 lg:max-w-sm lg:text-base lg:leading-6">
               Operations Dashboard and Incident Monitoring System
             </p>
 
-            {/* BOTTOM WAVE */}
+            {/* BOTTOM WAVES */}
             <svg
-              className="pointer-events-none absolute inset-x-0 bottom-0 h-24 w-full"
-              viewBox="0 0 1440 120"
+              className="hero-waves pointer-events-none absolute inset-x-0 bottom-0 z-0"
+              xmlns="http://www.w3.org/2000/svg"
+              viewBox="0 24 150 28"
               preserveAspectRatio="none"
+              shapeRendering="auto"
               aria-hidden="true"
             >
-              <path
-                d="M0 64 C240 100 480 100 720 64 C960 28 1200 28 1440 64 L1440 120 L0 120 Z"
-                fill="#00A6D6"
-                fillOpacity="0.18"
-              />
-              <path
-                d="M0 84 C240 112 480 112 720 84 C960 56 1200 56 1440 84 L1440 120 L0 120 Z"
-                fill="#123D73"
-                fillOpacity="0.14"
-              />
+              <defs>
+                <path
+                  id="signup-gentle-wave"
+                  d="M-160 44c30 0 58-18 88-18s 58 18 88 18 58-18 88-18 58 18 88 18 v44h-352z"
+                />
+              </defs>
+              <g className="hero-parallax">
+                <use href="#signup-gentle-wave" x="48" y="0" fill="rgba(18,61,115,0.35)" />
+                <use href="#signup-gentle-wave" x="48" y="3" fill="rgba(18,61,115,0.5)" />
+                <use href="#signup-gentle-wave" x="48" y="5" fill="rgba(18,61,115,0.7)" />
+                <use href="#signup-gentle-wave" x="48" y="7" fill="#123D73" />
+              </g>
             </svg>
           </section>
         </div>

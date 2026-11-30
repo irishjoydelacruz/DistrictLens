@@ -21,6 +21,33 @@ const btnPrimary =
 // How long the success popup stays before going to the next page.
 const SUCCESS_REDIRECT_MS = 1800;
 
+// Hero wave styles (same as the public home page).
+const heroWaveCss = `
+.hero-waves {
+  display: block;
+  width: 100%;
+  height: 64px;
+  margin-bottom: -2px;
+}
+@media (min-width: 1024px) {
+  .hero-waves { height: 110px; }
+}
+.hero-parallax > use {
+  animation: hero-wave-move 25s cubic-bezier(0.55, 0.5, 0.45, 0.5) infinite;
+}
+.hero-parallax > use:nth-child(1) { animation-delay: -2s; animation-duration: 7s; }
+.hero-parallax > use:nth-child(2) { animation-delay: -3s; animation-duration: 10s; }
+.hero-parallax > use:nth-child(3) { animation-delay: -4s; animation-duration: 13s; }
+.hero-parallax > use:nth-child(4) { animation-delay: -5s; animation-duration: 20s; }
+@keyframes hero-wave-move {
+  0%   { transform: translate3d(-90px, 0, 0); }
+  100% { transform: translate3d(85px, 0, 0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hero-parallax > use { animation: none; }
+}
+`;
+
 const QUERY_ERRORS: Record<string, string> = {
   profile: "Unable to verify your account. Please sign in again.",
   role: "Your account does not have a valid role.",
@@ -307,62 +334,61 @@ function LoginForm() {
       {/* MAIN SPLIT LAYOUT */}
       <main className="grid min-h-[calc(100dvh-64px)] grid-cols-1 md:grid-cols-2">
         {/* LEFT BRANDING (desktop and tablet only) */}
-        <section className="relative hidden flex-col items-center justify-center overflow-hidden bg-linear-to-br from-[#E6F0FA] via-[#DDF0F8] to-[#C6E9F5] px-6 py-12 md:flex md:min-h-[calc(100dvh-64px)]">
-          {/* SOFT GLOW BEHIND LOGO */}
-          <div
-            className="pointer-events-none absolute left-1/2 top-1/2 h-80 w-80 -translate-x-1/2 translate-y-[-65%] rounded-full bg-white/60 blur-3xl"
-            aria-hidden="true"
-          />
+        <section className="relative hidden flex-col items-center justify-center overflow-hidden bg-white px-6 pb-28 pt-12 md:flex md:min-h-[calc(100dvh-64px)]">
+          <style>{heroWaveCss}</style>
 
           {/* DISTRICTLENS LOGO */}
-          <div className="relative mx-auto mb-5 h-28 w-28 sm:h-32 sm:w-32 lg:h-40 lg:w-40">
+          <div className="relative z-10 mx-auto mb-5 h-32 w-32 lg:h-40 lg:w-40 xl:h-44 xl:w-44">
             <Image
               src={DISTRICTLENS_LOGO}
               alt="DistrictLens Logo"
               fill
               priority
-              sizes="(max-width: 1024px) 128px, 160px"
+              sizes="(max-width: 1280px) 160px, 176px"
               className="object-contain"
             />
           </div>
 
           {/* BRAND NAME */}
-          <h1 className="relative text-center text-2xl font-black tracking-tight sm:text-3xl lg:text-4xl">
-            <span className="text-[#123D73]">District</span>
-            <span className="text-[#007AA3]">Lens</span>
+          <h1 className="relative z-10 text-center text-3xl font-black tracking-tight text-[#123D73] lg:text-4xl xl:text-5xl">
+            DistrictLens
           </h1>
 
           {/* BRAND TAGLINE */}
-          <p className="relative mt-4 flex flex-wrap items-center justify-center gap-2 text-center text-sm font-semibold tracking-wide text-[#123D73] lg:text-base">
+          <p className="relative z-10 mt-4 flex flex-wrap items-center justify-center gap-2.5 text-center text-base font-semibold tracking-wide text-[#123D73] lg:text-lg xl:text-xl">
             <span>Monitor</span>
-            <span className="text-[#007AA3]">╼</span>
+            <span>╼</span>
             <span>Report</span>
-            <span className="text-[#007AA3]">╼</span>
+            <span>╼</span>
             <span>Locate</span>
           </p>
 
           {/* DESCRIPTION */}
-          <p className="relative mt-2 max-w-70 text-center text-sm leading-5 text-slate-700 font-medium">
+          <p className="relative z-10 mt-2 max-w-xs text-center text-sm font-medium leading-5 text-slate-600 lg:max-w-sm lg:text-base lg:leading-6">
             Operations Dashboard and Incident Monitoring System
           </p>
 
-          {/* BOTTOM WAVE */}
+          {/* ANIMATED WAVES (same as the public home hero) */}
           <svg
-            className="pointer-events-none absolute inset-x-0 bottom-0 h-24 w-full"
-            viewBox="0 0 1440 120"
+            className="hero-waves pointer-events-none absolute inset-x-0 bottom-0 z-0"
+            xmlns="http://www.w3.org/2000/svg"
+            viewBox="0 24 150 28"
             preserveAspectRatio="none"
+            shapeRendering="auto"
             aria-hidden="true"
           >
-            <path
-              d="M0 64 C240 100 480 100 720 64 C960 28 1200 28 1440 64 L1440 120 L0 120 Z"
-              fill="#00A6D6"
-              fillOpacity="0.18"
-            />
-            <path
-              d="M0 84 C240 112 480 112 720 84 C960 56 1200 56 1440 84 L1440 120 L0 120 Z"
-              fill="#123D73"
-              fillOpacity="0.14"
-            />
+            <defs>
+              <path
+                id="login-gentle-wave"
+                d="M-160 44c30 0 58-18 88-18s 58 18 88 18 58-18 88-18 58 18 88 18 v44h-352z"
+              />
+            </defs>
+            <g className="hero-parallax">
+              <use href="#login-gentle-wave" x="48" y="0" fill="rgba(18,61,115,0.35)" />
+              <use href="#login-gentle-wave" x="48" y="3" fill="rgba(18,61,115,0.5)" />
+              <use href="#login-gentle-wave" x="48" y="5" fill="rgba(18,61,115,0.7)" />
+              <use href="#login-gentle-wave" x="48" y="7" fill="#123D73" />
+            </g>
           </svg>
         </section>
 

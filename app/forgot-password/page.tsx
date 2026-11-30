@@ -78,7 +78,7 @@ export default function ForgotPasswordPage() {
               {/* LOGO */}
               <div className="relative h-20 w-20 shrink-0">
                 <Image
-                  src="/images/districtlens-logo7.png"
+                  src="/images/districtlenslogo.png"
                   alt="DistrictLens Logo"
                   fill
                   priority
