@@ -23,6 +23,8 @@ type CustomerReport = {
   created_at: string;
   possible_duplicate_of: string | null;
   duplicate_resolution: "same" | "different" | null;
+  // Set when staff remove a finished report from the list (soft delete).
+  deleted_at: string | null;
 };
 
 // What Create Report receives to pre-fill a new report from a customer report.
@@ -35,7 +37,10 @@ export type CustomerReportPrefill = {
   description: string;
 };
 
-type Dialog = { type: "verify" | "reject"; report: CustomerReport } | null;
+type Dialog = {
+  type: "verify" | "reject" | "delete";
+  report: CustomerReport;
+} | null;
 
 const tabs: { key: ReportStatus; label: string }[] = [
   { key: "pending", label: "Pending" },
@@ -66,6 +71,9 @@ const fieldClass =
 const primaryButtonClass =
   "bg-[#123D73] px-6 py-3 text-base font-semibold text-white transition-colors hover:bg-[#0D2F59] focus:outline-none focus:ring-2 focus:ring-[#123D73]/30 disabled:cursor-not-allowed disabled:opacity-50";
 
+const dangerButtonClass =
+  "bg-red-600 px-6 py-3 text-base font-semibold text-white transition-colors hover:bg-red-700 focus:outline-none focus:ring-2 focus:ring-red-300 disabled:cursor-not-allowed disabled:opacity-50";
+
 const secondaryButtonClass =
   "border border-slate-300 bg-white px-6 py-3 text-base font-medium text-slate-700 transition-colors hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-[#123D73]/20 disabled:cursor-not-allowed disabled:opacity-50";
 
@@ -77,7 +85,7 @@ const compactPrimaryClass =
   "bg-[#123D73] px-5 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#0D2F59] focus:outline-none focus:ring-2 focus:ring-[#123D73]/30 disabled:cursor-not-allowed disabled:opacity-50";
 
 const compactRejectClass =
-  "border border-red-200 bg-white px-5 py-2 text-sm font-semibold text-red-600 transition-colors hover:bg-red-50 focus:outline-none focus:ring-2 focus:ring-red-200";
+  "border border-red-200 bg-white px-5 py-2 text-sm font-semibold text-red-600 transition-colors hover:bg-red-50 focus:outline-none focus:ring-2 focus:ring-red-200 disabled:cursor-not-allowed disabled:opacity-50";
 
 const compactSecondaryClass =
   "border border-slate-300 bg-white px-5 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-[#123D73]/20 disabled:cursor-not-allowed disabled:opacity-50";
@@ -99,6 +107,16 @@ function formatDate(value: string | null) {
     hour: "2-digit",
     minute: "2-digit",
   });
+}
+
+// A report can only be deleted once it is finished:
+// - rejected reports are done.
+// - verified reports are done only after an incident report was created.
+// - pending reports (and verified ones still waiting for a report) are kept.
+function canDelete(report: CustomerReport) {
+  if (report.status === "rejected") return true;
+  if (report.status === "verified") return !!report.incident_id;
+  return false;
 }
 
 function WarningIcon({ className }: { className?: string }) {
@@ -186,6 +204,7 @@ export default function CustomerReports({
     const { data, error } = await supabase
       .from("customer_reports")
       .select("*")
+      .is("deleted_at", null)
       .order("created_at", { ascending: false })
       .limit(500);
 
@@ -286,6 +305,57 @@ export default function CustomerReports({
     }
   }
 
+  // Soft delete: removes a finished report from the list (rejected, or
+  // verified with an incident report already created). The row stays in the
+  // database with a deleted_at date, so it can be restored later.
+  // Pending reports are never deleted.
+  async function deleteReport(report: CustomerReport) {
+    if (!canDelete(report)) return;
+
+    setBusyId(report.id);
+    setNotice("");
+    setNoticeIsError(false);
+
+    try {
+      const supabase = createClient();
+
+      const { data, error } = await supabase
+        .from("customer_reports")
+        .update({ deleted_at: new Date().toISOString() })
+        .eq("id", report.id)
+        .neq("status", "pending")
+        .is("deleted_at", null)
+        .select("id");
+
+      if (error) throw error;
+
+      if (!data || data.length === 0) {
+        setNotice(
+          "Unable to delete this report. It may have changed. The list was refreshed."
+        );
+        setNoticeIsError(true);
+      } else {
+        setNotice(`Report ${report.tracking_number} was deleted.`);
+        await logActivity({
+          action: "customer_report.delete",
+          entityType: "customer_report",
+          entityId: report.tracking_number,
+          details: `deleted customer report ${report.tracking_number} (soft delete).`,
+        });
+        setOpenId(null);
+      }
+
+      setDialog(null);
+      await load();
+    } catch (error) {
+      console.error("Unable to delete customer report:", error);
+      setNotice("Unable to delete the report. Please try again.");
+      setNoticeIsError(true);
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   // "Same Incident" rejects the new report as a duplicate of the existing one.
   // "Different Incident" keeps it pending and clears the warning.
   async function resolveDuplicate(report: CustomerReport, same: boolean) {
@@ -365,6 +435,11 @@ export default function CustomerReports({
     rejected: reports.filter((item) => item.status === "rejected").length,
   };
 
+  // Verified reports that still need an incident report to be created.
+  const needsReportCount = reports.filter(
+    (item) => item.status === "verified" && !item.incident_id
+  ).length;
+
   const visible = reports.filter((item) => item.status === tab);
 
   const reasonTooShort = reason.trim().length < 5;
@@ -385,17 +460,23 @@ export default function CustomerReports({
           >
             <h2
               id="review-dialog-title"
-              className="text-xl font-bold text-[#123D73]"
+              className={`text-xl font-bold ${
+                dialog.type === "delete" ? "text-red-600" : "text-[#123D73]"
+              }`}
             >
               {dialog.type === "verify"
                 ? "Verify this report?"
-                : "Reject this report?"}
+                : dialog.type === "reject"
+                  ? "Reject this report?"
+                  : "Delete this report?"}
             </h2>
 
             <p className="mt-2 text-base leading-6 text-slate-600">
               {dialog.type === "verify"
                 ? `Report ${dialog.report.tracking_number} will be marked as verified. The customer will see this when they track the report.`
-                : `Report ${dialog.report.tracking_number} will be marked as rejected. The customer will see the reason you enter below.`}
+                : dialog.type === "reject"
+                  ? `Report ${dialog.report.tracking_number} will be marked as rejected. The customer will see the reason you enter below.`
+                  : `Report ${dialog.report.tracking_number} will be removed from this list. The record is kept in the database, so it can be restored if needed.`}
             </p>
 
             {dialog.type === "reject" && (
@@ -436,19 +517,27 @@ export default function CustomerReports({
                 onClick={() =>
                   dialog.type === "verify"
                     ? void review(dialog.report, "verified")
-                    : void review(dialog.report, "rejected", reason.trim())
+                    : dialog.type === "reject"
+                      ? void review(dialog.report, "rejected", reason.trim())
+                      : void deleteReport(dialog.report)
                 }
                 disabled={
                   busyId !== null ||
                   (dialog.type === "reject" && reasonTooShort)
                 }
-                className={`${primaryButtonClass} px-4`}
+                className={`${
+                  dialog.type === "delete"
+                    ? dangerButtonClass
+                    : primaryButtonClass
+                } px-4`}
               >
                 {busyId
                   ? "Saving..."
                   : dialog.type === "verify"
                     ? "Yes, verify"
-                    : "Yes, reject"}
+                    : dialog.type === "reject"
+                      ? "Yes, reject"
+                      : "Yes, delete"}
               </button>
             </div>
           </div>
@@ -502,6 +591,16 @@ export default function CustomerReports({
                   >
                     {counts[item.key]}
                   </span>
+
+                  {/* Verified reports that still need an incident report */}
+                  {item.key === "verified" && needsReportCount > 0 && (
+                    <span
+                      title={`${needsReportCount} verified report(s) still need an incident report`}
+                      className="min-w-5 bg-amber-500 px-1 py-0.5 text-center text-xs font-bold text-white sm:min-w-6 sm:px-1.5"
+                    >
+                      {needsReportCount}
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -586,6 +685,10 @@ export default function CustomerReports({
                 ? reports.find((item) => item.id === report.possible_duplicate_of)
                 : undefined;
 
+              const deletable = canDelete(report);
+              const waitingForReport =
+                report.status === "verified" && !report.incident_id;
+
               return (
                 <article key={report.id}>
                   {/* Collapsed row: click to open or close the details */}
@@ -608,6 +711,19 @@ export default function CustomerReports({
                           Possible duplicate
                         </span>
                       )}
+
+                      {/* Verified: show if an incident report was already made */}
+                      {report.status === "verified" &&
+                        (report.incident_id ? (
+                          <span className="mt-1 inline-flex items-center border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-xs font-semibold text-emerald-800">
+                            Report created
+                          </span>
+                        ) : (
+                          <span className="mt-1 inline-flex items-center border border-amber-300 bg-amber-100 px-1.5 py-0.5 text-xs font-semibold text-amber-900">
+                            Needs report
+                          </span>
+                        ))}
+
                       <p className="text-xs text-slate-500">
                         {formatDate(report.created_at)}
                       </p>
@@ -775,10 +891,14 @@ export default function CustomerReports({
                           />
                         )}
 
-                        {report.status === "verified" && report.incident_id && (
+                        {report.status === "verified" && (
                           <Detail
                             label="Incident report"
-                            value={`Created (Incident ID ${report.incident_id})`}
+                            value={
+                              report.incident_id
+                                ? `Created (Incident ID ${report.incident_id})`
+                                : "Not created yet."
+                            }
                           />
                         )}
                       </div>
@@ -806,10 +926,30 @@ export default function CustomerReports({
                         </div>
                       )}
 
-                      {report.status === "verified" &&
-                        !report.incident_id &&
-                        onCreateReport && (
-                          <div className="mt-4 flex flex-wrap justify-end gap-3 border-t border-slate-200 pt-4">
+                      {/* Verified / Rejected: create report and/or delete */}
+                      {report.status !== "pending" && (
+                        <div className="mt-4 flex flex-wrap items-center justify-end gap-3 border-t border-slate-200 pt-4">
+                          {waitingForReport && (
+                            <p className="mr-auto text-sm text-slate-500">
+                              Create a report first. This can only be deleted
+                              after that.
+                            </p>
+                          )}
+
+                          {deletable && (
+                            <button
+                              type="button"
+                              disabled={busyId !== null}
+                              onClick={() =>
+                                setDialog({ type: "delete", report })
+                              }
+                              className={compactRejectClass}
+                            >
+                              Delete
+                            </button>
+                          )}
+
+                          {waitingForReport && onCreateReport && (
                             <button
                               type="button"
                               onClick={() =>
@@ -826,8 +966,9 @@ export default function CustomerReports({
                             >
                               Create Report
                             </button>
-                          </div>
-                        )}
+                          )}
+                        </div>
+                      )}
                     </div>
                   )}
                 </article>

@@ -17,6 +17,7 @@ import FrequentIncidents from "./modules/frequent-incidents";
 import Deployment from "./modules/deployment";
 import UserManagement from "./modules/user-management";
 import ActivityLog from "./modules/activity-log";
+import ChangePasswordModal from "./modules/change-password";
 import BackToTop from "@/app/(public)/components/back-to-top";
 
 const sections = [
@@ -73,6 +74,8 @@ function AdminPortal() {
     "closed" | "confirm" | "success"
   >("closed");
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+  // Change password popup.
+  const [isChangePasswordOpen, setIsChangePasswordOpen] = useState(false);
 
   /* LOAD CURRENT USER */
 
@@ -396,6 +399,33 @@ function AdminPortal() {
                       role="menuitem"
                       onClick={() => {
                         setIsUserMenuOpen(false);
+                        setIsChangePasswordOpen(true);
+                      }}
+                      className="flex w-full items-center gap-3 px-3 py-3 text-left text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-[#123D73]"
+                    >
+                      <svg
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.8"
+                        className="h-5 w-5"
+                        aria-hidden="true"
+                      >
+                        <rect x="5" y="11" width="14" height="9" rx="1" />
+                        <path
+                          d="M8 11V8a4 4 0 0 1 8 0v3"
+                          strokeLinecap="round"
+                        />
+                      </svg>
+
+                      Change Password
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setIsUserMenuOpen(false);
                         setLogoutStep("confirm");
                       }}
                       className="flex w-full items-center gap-3 px-3 py-3 text-left text-sm font-medium text-slate-700 transition-colors hover:bg-red-50 hover:text-red-700"
@@ -637,6 +667,13 @@ function AdminPortal() {
           </div>
         </div>
       )}
+
+      {/* CHANGE PASSWORD POPUP */}
+
+      <ChangePasswordModal
+        open={isChangePasswordOpen}
+        onClose={() => setIsChangePasswordOpen(false)}
+      />
 
       {/* BACK TO TOP */}
 
