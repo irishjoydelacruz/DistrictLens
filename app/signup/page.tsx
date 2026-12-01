@@ -4,6 +4,7 @@ import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { useResendCooldown } from "@/lib/use-resend-cooldown";
 
 // Hero wave styles (same as the public home page and the login page).
 const heroWaveCss = `
@@ -50,6 +51,15 @@ export default function SignupPage() {
   const [agreeTerms, setAgreeTerms] = useState(false);
   const [showTerms, setShowTerms] = useState(false);
   const [showPrivacyInfo, setShowPrivacyInfo] = useState(false);
+
+  // Resend verification email.
+  const { remaining, start, canResend } = useResendCooldown(
+    "districtlens:signup-resend",
+    60
+  );
+  const [resending, setResending] = useState(false);
+  const [resendMsg, setResendMsg] = useState("");
+  const [resendError, setResendError] = useState("");
 
   const handleSignup = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -101,12 +111,59 @@ export default function SignupPage() {
       // Never keep a session for an unapproved account.
       if (data.session) await supabase.auth.signOut();
 
+      setResendMsg("");
+      setResendError("");
+      start(60);
       setDone(true);
     } catch {
       setError("Something went wrong. Please try again.");
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleResend = async () => {
+    if (resending || !canResend) return;
+
+    setResending(true);
+    setResendMsg("");
+    setResendError("");
+
+    try {
+      const supabase = createClient();
+
+      const { error: resendErr } = await supabase.auth.resend({
+        type: "signup",
+        email: email.trim().toLowerCase(),
+        options: {
+          emailRedirectTo: `${window.location.origin}/login?notice=verified`,
+        },
+      });
+
+      if (resendErr) {
+        start(60);
+        setResendError(
+          "Unable to resend the email right now. Please wait a moment and try again."
+        );
+        return;
+      }
+
+      start(60);
+      setResendMsg("A new confirmation email has been sent.");
+    } catch {
+      setResendError("Something went wrong. Please try again.");
+    } finally {
+      setResending(false);
+    }
+  };
+
+  const handleUseDifferentEmail = () => {
+    setDone(false);
+    setResendMsg("");
+    setResendError("");
+    setPassword("");
+    setConfirmPassword("");
+    setAgreeTerms(false);
   };
 
   async function handleGoogleLogin(
@@ -224,11 +281,56 @@ export default function SignupPage() {
                     className="rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm leading-6 text-emerald-800"
                   >
                     <p className="font-semibold">Account request sent.</p>
+
                     <p className="mt-1">
-                      Check your email to verify your address, then wait for the
+                      Please check your email ({email.trim().toLowerCase()}) and
+                      confirm your account. After confirming, wait for the
                       administrator to approve your account. You will be able
-                      to log in after approval.
+                      to log in once it is approved.
                     </p>
+
+                    {/* RESEND SECTION */}
+                    <div className="mt-4 border-t border-emerald-200 pt-3">
+                      <p className="text-xs text-emerald-800">
+                        Did not receive the email? Check your spam or junk
+                        folder, or request a new confirmation email.
+                      </p>
+
+                      <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
+                        <button
+                          type="button"
+                          onClick={handleResend}
+                          disabled={resending || !canResend}
+                          className="cursor-pointer text-sm font-semibold text-[#123D73] underline underline-offset-2 transition hover:text-[#0d2f5a] disabled:cursor-not-allowed disabled:no-underline disabled:opacity-60"
+                        >
+                          {resending
+                            ? "Sending..."
+                            : canResend
+                              ? "Resend confirmation email"
+                              : `Resend available in ${remaining}s`}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={handleUseDifferentEmail}
+                          className="cursor-pointer text-sm font-medium text-slate-600 underline underline-offset-2 transition hover:text-[#123D73]"
+                        >
+                          Use a different email
+                        </button>
+                      </div>
+
+                      {resendMsg && (
+                        <p role="status" className="mt-2 text-xs text-emerald-900">
+                          {resendMsg}
+                        </p>
+                      )}
+
+                      {resendError && (
+                        <p role="alert" className="mt-2 text-xs text-red-600">
+                          {resendError}
+                        </p>
+                      )}
+                    </div>
 
                     <button
                       type="button"

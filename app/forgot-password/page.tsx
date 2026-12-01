@@ -4,16 +4,22 @@ import Image from "next/image";
 import Link from "next/link";
 import { useState } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { useResendCooldown } from "@/lib/use-resend-cooldown";
 
 export default function ForgotPasswordPage() {
   const [identifier, setIdentifier] = useState("");
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [sent, setSent] = useState(false);
 
-  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
+  const { remaining, start, canResend } = useResendCooldown(
+    "districtlens:reset-resend",
+    60
+  );
 
+  // Shared by the first send and by "Resend".
+  const sendResetEmail = async () => {
     setLoading(true);
     setMessage("");
     setError("");
@@ -29,11 +35,25 @@ export default function ForgotPasswordPage() {
       );
 
       if (resetError) {
-        setError("Unable to send the reset email. Please try again.");
+        // Supabase returns an error when its email rate limit is hit.
+        const limited =
+          resetError.status === 429 ||
+          /rate limit|seconds/i.test(resetError.message);
+
+        if (limited) {
+          start(60);
+          setError(
+            "Too many requests. Please wait a moment before trying again."
+          );
+        } else {
+          setError("Unable to send the reset email. Please try again.");
+        }
         return;
       }
 
       // Same message whether or not the email exists.
+      setSent(true);
+      start(60);
       setMessage(
         "If this email is registered, a reset link has been sent. Check your inbox and spam folder."
       );
@@ -42,6 +62,23 @@ export default function ForgotPasswordPage() {
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (loading || !canResend) return;
+    await sendResetEmail();
+  };
+
+  const handleResend = async () => {
+    if (loading || !canResend) return;
+    await sendResetEmail();
+  };
+
+  const handleChangeEmail = () => {
+    setSent(false);
+    setMessage("");
+    setError("");
   };
 
   return (
@@ -123,7 +160,7 @@ export default function ForgotPasswordPage() {
 
           {/* FORGOT PASSWORD FORM */}
           <form onSubmit={handleSubmit} className="space-y-6">
-            {/* EMAIL OR USERNAME INPUT */}
+            {/* EMAIL INPUT */}
             <div>
               <label
                 htmlFor="identifier"
@@ -158,7 +195,8 @@ export default function ForgotPasswordPage() {
                   placeholder="Enter your registered email"
                   autoComplete="email"
                   required
-                  className="w-full rounded-xl border border-slate-300 bg-white py-4 pl-12 pr-4 text-sm text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-[#00A6D6] focus:ring-2 focus:ring-[#00A6D6]/20"
+                  readOnly={sent}
+                  className="w-full rounded-xl border border-slate-300 bg-white py-4 pl-12 pr-4 text-sm text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-[#00A6D6] focus:ring-2 focus:ring-[#00A6D6]/20 read-only:bg-slate-50"
                 />
               </div>
             </div>
@@ -183,45 +221,72 @@ export default function ForgotPasswordPage() {
               </div>
             )}
 
-            {/* SUBMIT BUTTON */}
-            <button
-              type="submit"
-              disabled={loading}
-              className="flex w-full cursor-pointer items-center justify-center rounded-xl bg-[#123D73] px-4 py-4 text-sm font-bold tracking-wide text-white shadow-md transition hover:bg-[#0D2F5A] disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {loading ? (
-                <>
-                  <svg
-                    className="mr-2 h-5 w-5 animate-spin"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                  >
-                    <circle
-                      className="opacity-25"
-                      cx="12"
-                      cy="12"
-                      r="10"
-                      stroke="currentColor"
-                      strokeWidth="4"
-                    />
-                    <path
-                      className="opacity-75"
-                      fill="currentColor"
-                      d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"
-                    />
-                  </svg>
-                  SENDING...
-                </>
-              ) : (
-                "SEND RESET LINK"
-              )}
-            </button>
+            {/* SUBMIT / RESEND BUTTON */}
+            {!sent ? (
+              <button
+                type="submit"
+                disabled={loading || !canResend}
+                className="flex w-full cursor-pointer items-center justify-center rounded-xl bg-[#123D73] px-4 py-4 text-sm font-bold tracking-wide text-white shadow-md transition hover:bg-[#0D2F5A] disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {loading ? (
+                  <>
+                    <svg
+                      className="mr-2 h-5 w-5 animate-spin"
+                      fill="none"
+                      viewBox="0 0 24 24"
+                    >
+                      <circle
+                        className="opacity-25"
+                        cx="12"
+                        cy="12"
+                        r="10"
+                        stroke="currentColor"
+                        strokeWidth="4"
+                      />
+                      <path
+                        className="opacity-75"
+                        fill="currentColor"
+                        d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"
+                      />
+                    </svg>
+                    SENDING...
+                  </>
+                ) : !canResend ? (
+                  `TRY AGAIN IN ${remaining}s`
+                ) : (
+                  "SEND RESET LINK"
+                )}
+              </button>
+            ) : (
+              <div className="space-y-3">
+                <button
+                  type="button"
+                  onClick={handleResend}
+                  disabled={loading || !canResend}
+                  className="flex w-full cursor-pointer items-center justify-center rounded-xl border border-[#123D73] bg-white px-4 py-4 text-sm font-bold tracking-wide text-[#123D73] transition hover:bg-[#123D73]/5 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {loading
+                    ? "SENDING..."
+                    : canResend
+                      ? "RESEND EMAIL"
+                      : `RESEND AVAILABLE IN ${remaining}s`}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleChangeEmail}
+                  className="w-full cursor-pointer text-center text-sm font-semibold text-[#123D73] underline-offset-2 hover:underline"
+                >
+                  Use a different email address
+                </button>
+              </div>
+            )}
           </form>
 
           {/* INFORMATION */}
           <p className="mt-7 text-center text-sm leading-6 text-slate-400">
-            Reset links are time-limited and may only be used once. Repeated
-            requests may be temporarily limited.
+            Reset links are time-limited and may only be used once. Requesting
+            a new link makes the previous one invalid.
           </p>
         </div>
       </div>
