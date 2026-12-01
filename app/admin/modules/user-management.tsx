@@ -20,6 +20,7 @@ import {
   CheckCircle2,
   ChevronDown,
 } from "lucide-react";
+import { logActivity } from "@/lib/activity-log";
 
 type UserRole =
   | "super_admin"
@@ -315,6 +316,18 @@ export default function UserManagement({
         throw new Error(data.error || "Failed to update user.");
       }
 
+      // Activity log (runs only after the update succeeded)
+      await logActivity({
+        action: "user.update",
+        entityType: "user",
+        entityId: editingUser.id,
+        details: `updated the account of ${fullName.trim()} (${roleLabels[role]}${
+          role === "field_worker" && teamName(teamId)
+            ? `: ${teamName(teamId)}`
+            : ""
+        }).`,
+      });
+
       setMessage("User account updated successfully.");
       resetForm();
       await loadUsers(true);
@@ -351,6 +364,16 @@ export default function UserManagement({
       if (!response.ok) {
         throw new Error(data.error || "Failed to delete user.");
       }
+
+      // Activity log (runs only after the delete succeeded)
+      await logActivity({
+        action: "user.delete",
+        entityType: "user",
+        entityId: user.id,
+        details: `deleted the account of ${
+          user.fullName || user.email || "a user"
+        }.`,
+      });
 
       setMessage("User account deleted successfully.");
       await loadUsers(true);
@@ -411,6 +434,20 @@ export default function UserManagement({
         throw new Error(data.error || "Failed to approve the account.");
       }
 
+      // Activity log (runs only after the approval succeeded)
+      await logActivity({
+        action: "user.approve",
+        entityType: "user",
+        entityId: approveTarget.id,
+        details: `approved the account of ${
+          approveTarget.fullName || approveTarget.email || "a user"
+        } as ${roleLabels[approveRole]}${
+          approveRole === "field_worker" && teamName(approveTeamId)
+            ? ` (${teamName(approveTeamId)})`
+            : ""
+        }.`,
+      });
+
       setMessage(`${approveTarget.fullName || "Account"} was approved.`);
       setApproveTarget(null);
       await loadUsers(true);
@@ -444,6 +481,16 @@ export default function UserManagement({
       if (!response.ok) {
         throw new Error(data.error || "Failed to reject the account.");
       }
+
+      // Activity log (runs only after the rejection succeeded)
+      await logActivity({
+        action: "user.reject",
+        entityType: "user",
+        entityId: approveTarget.id,
+        details: `rejected the account request of ${
+          approveTarget.fullName || approveTarget.email || "a user"
+        }.`,
+      });
 
       setMessage(`${approveTarget.fullName || "Account"} was rejected.`);
       setApproveTarget(null);
