@@ -93,6 +93,12 @@ function normalizeAreaName(value: string) {
   return poblacion ? `barangay ${poblacion[1]} (pob.)` : normalized
 }
 
+// "Pumping Station 11" and "Pumping Station #11" both give "11", so the
+// station name from the database matches the list above either way.
+function stationNumber(name?: string) {
+  return name?.match(/\d+/)?.[0]
+}
+
 export function getReportSourceLocation(report: Report) {
   if (report.sourceType === "Pumping Station") {
     return report.pumpingStation || "Pumping Station"
@@ -117,14 +123,25 @@ export function getReportAffectedLabel(report: Report) {
 export function getReportAffectedAreas(report: Report) {
   if (report.sourceType === "Pumping Station") {
     if (report.affectedBarangays?.length) return report.affectedBarangays
+
+    const wanted = stationNumber(report.pumpingStation)
     return (
       pumpingStations.find(
-        (station) => station.name.toLocaleLowerCase() === report.pumpingStation?.trim().toLocaleLowerCase(),
-      )
-        ?.servedAreas ?? []
+        (station) =>
+          wanted !== undefined && stationNumber(station.name) === wanted,
+      )?.servedAreas ?? []
     )
   }
   return [report.affectedArea?.trim() || `Brgy. ${report.barangay}`]
+}
+
+// Specific place (e.g. a subdivision) typed on Create Report. Pumping station
+// reports only; barangay reports already include it in getReportAffectedAreas.
+// Kept separate so reportAffectsBarangay and the map colors are not affected.
+export function getReportSpecificArea(report: Report) {
+  return report.sourceType === "Pumping Station"
+    ? report.affectedArea?.trim() || ""
+    : ""
 }
 
 export function reportAffectsBarangay(report: Report, barangayName: string) {

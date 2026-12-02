@@ -74,6 +74,18 @@ export async function GET() {
       );
     }
 
+    // NEW: deactivated accounts cannot use the system
+    if (profile.status === "deactivated") {
+      return NextResponse.json(
+        {
+          error:
+            "Your account has been deactivated. Please contact the administrator.",
+          status: "deactivated",
+        },
+        { status: 403, headers: NO_STORE }
+      );
+    }
+
     // 4. Validate the user's role
     if (
       !VALID_ROLES.includes(profile.role as (typeof VALID_ROLES)[number])

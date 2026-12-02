@@ -53,6 +53,7 @@ const heroWaveCss = `
 }
 `;
 
+// CHANGED: added "deactivated"
 const QUERY_ERRORS: Record<string, string> = {
   profile: "Unable to verify your account. Please sign in again.",
   role: "Your account does not have a valid role.",
@@ -60,6 +61,8 @@ const QUERY_ERRORS: Record<string, string> = {
   pending: "Your account is waiting for administrator approval.",
   rejected:
     "Your account request was declined. Please contact the administrator.",
+  deactivated:
+    "Your account has been deactivated. Please contact the administrator.",
   callback: "Sign-in could not be completed. Please try again.",
 };
 
@@ -180,8 +183,19 @@ function LoginForm() {
         password,
       });
 
+      // CHANGED: a deactivated account is banned in Supabase Auth, so sign-in
+      // fails with "user_banned". Show a clear message and do not count it as
+      // a failed attempt.
       if (loginError) {
-        if (
+        const isDeactivated =
+          loginError.code === "user_banned" ||
+          /banned/i.test(loginError.message);
+
+        if (isDeactivated) {
+          setError(
+            "Your account has been deactivated. Please contact the administrator."
+          );
+        } else if (
           loginError.status === 429 ||
           loginError.code === "over_request_rate_limit"
         ) {

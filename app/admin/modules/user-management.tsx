@@ -15,6 +15,7 @@ import {
   X,
   UserCheck,
   UserX,
+  Ban,
   LoaderCircle,
   AlertCircle,
   CheckCircle2,
@@ -27,7 +28,8 @@ type UserRole =
   | "customer_service"
   | "field_worker";
 
-type UserStatus = "pending" | "approved" | "rejected";
+// CHANGED: added "deactivated"
+type UserStatus = "pending" | "approved" | "rejected" | "deactivated";
 
 type ManagedUser = {
   id: string;
@@ -59,17 +61,21 @@ const roleColors: Record<UserRole, string> = {
   field_worker: "border-amber-200 bg-amber-50 text-amber-800",
 };
 
+// CHANGED: added Deactivated
 const statusOptions = [
   { value: "all", label: "All Statuses" },
   { value: "pending", label: "Pending" },
   { value: "approved", label: "Approved" },
   { value: "rejected", label: "Rejected" },
+  { value: "deactivated", label: "Deactivated" },
 ];
 
+// CHANGED: added deactivated
 const statusColors: Record<UserStatus, string> = {
   pending: "border-amber-200 bg-amber-50 text-amber-800",
   approved: "border-emerald-200 bg-emerald-50 text-emerald-800",
   rejected: "border-red-200 bg-red-50 text-red-700",
+  deactivated: "border-slate-300 bg-slate-100 text-slate-600",
 };
 
 // UI-only class tokens (same look as the other admin pages).
@@ -93,9 +99,13 @@ function isUserRole(value: unknown): value is UserRole {
   );
 }
 
+// CHANGED: accepts "deactivated"
 function isUserStatus(value: unknown): value is UserStatus {
   return (
-    value === "pending" || value === "approved" || value === "rejected"
+    value === "pending" ||
+    value === "approved" ||
+    value === "rejected" ||
+    value === "deactivated"
   );
 }
 
@@ -135,6 +145,17 @@ export default function UserManagement({
   // Account waiting for delete confirmation (styled dialog)
   const [deleteTarget, setDeleteTarget] =
     useState<ManagedUser | null>(null);
+
+  // NEW: account waiting for deactivate confirmation (styled dialog)
+  const [deactivateTarget, setDeactivateTarget] =
+    useState<ManagedUser | null>(null);
+
+  // NEW: account waiting for reactivate confirmation (styled dialog)
+  const [reactivateTarget, setReactivateTarget] =
+    useState<ManagedUser | null>(null);
+
+  // NEW: true while a deactivate / reactivate request is running
+  const [statusBusy, setStatusBusy] = useState(false);
 
   // Approve / reject dialog for pending (or rejected) accounts
   const [approveTarget, setApproveTarget] =
@@ -237,8 +258,12 @@ export default function UserManagement({
     void loadUsers();
   }, [loadUsers]);
 
-  // Auto refresh (paused while saving or approving)
-  useAutoRefresh(() => void loadUsers(true), !saving && !approving);
+  // Auto refresh (paused while saving, approving or changing status)
+  // CHANGED: also paused while statusBusy
+  useAutoRefresh(
+    () => void loadUsers(true),
+    !saving && !approving && !statusBusy
+  );
 
   // Go back to page 1 when the search or filters change
   useEffect(() => {
@@ -386,6 +411,52 @@ export default function UserManagement({
     }
   }
 
+  // NEW: deactivate or reactivate an account
+  async function performStatusChange(
+    user: ManagedUser,
+    action: "deactivate" | "reactivate"
+  ) {
+    setError("");
+    setMessage("");
+    setStatusBusy(true);
+
+    try {
+      const response = await fetch("/api/admin/users", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: user.id, action }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.error || `Failed to ${action} the account.`);
+      }
+
+      const pastTense =
+        action === "deactivate" ? "deactivated" : "reactivated";
+
+      // Activity log (runs only after the change succeeded)
+      await logActivity({
+        action: `user.${action}`,
+        entityType: "user",
+        entityId: user.id,
+        details: `${pastTense} the account of ${
+          user.fullName || user.email || "a user"
+        }.`,
+      });
+
+      setMessage(`${user.fullName || "Account"} was ${pastTense}.`);
+      await loadUsers(true);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Something went wrong."
+      );
+    } finally {
+      setStatusBusy(false);
+    }
+  }
+
   // Open the approve / reject dialog
   function openApproveDialog(user: ManagedUser) {
     setApproveError("");
@@ -510,11 +581,15 @@ export default function UserManagement({
 
   // Role badge text + color. A field team shows its team in the same
   // badge, e.g. "Field Team: Team Bravo".
+  // CHANGED: deactivated accounts keep showing their role (in gray).
   function getRoleBadge(user: ManagedUser): {
     label: string;
     className: string;
   } {
-    if (user.status === "approved" && user.role) {
+    if (
+      (user.status === "approved" || user.status === "deactivated") &&
+      user.role
+    ) {
       const team =
         user.role === "field_worker" ? teamName(user.teamId) : null;
 
@@ -522,7 +597,10 @@ export default function UserManagement({
         label: team
           ? `${roleLabels[user.role]}: ${team}`
           : roleLabels[user.role],
-        className: roleColors[user.role],
+        className:
+          user.status === "deactivated"
+            ? "border-slate-300 bg-slate-100 text-slate-500"
+            : roleColors[user.role],
       };
     }
 
@@ -533,6 +611,7 @@ export default function UserManagement({
   }
 
   // Account status badge (text, color, and whether to show a dot).
+  // CHANGED: handles "deactivated"
   function getStatusBadge(user: ManagedUser): {
     label: string;
     className: string;
@@ -541,7 +620,11 @@ export default function UserManagement({
     if (user.status !== "approved") {
       return {
         label:
-          user.status === "pending" ? "Pending approval" : "Rejected",
+          user.status === "pending"
+            ? "Pending approval"
+            : user.status === "rejected"
+            ? "Rejected"
+            : "Deactivated",
         className: statusColors[user.status],
         dot: null,
       };
@@ -574,9 +657,11 @@ export default function UserManagement({
         (user.fullName ?? "").toLowerCase().includes(search) ||
         (user.email ?? "").toLowerCase().includes(search);
 
+      // CHANGED: deactivated accounts still have a role, so they match too
       const matchesRole =
         filterRole === "all" ||
-        (user.status === "approved" && user.role === filterRole);
+        ((user.status === "approved" || user.status === "deactivated") &&
+          user.role === filterRole);
 
       const matchesStatus =
         filterStatus === "all" || user.status === filterStatus;
@@ -626,12 +711,14 @@ export default function UserManagement({
     approveRole === "field_worker" && !approveTeamId;
 
   // Action buttons, shared by the table and the mobile cards.
+  // CHANGED: pending/rejected -> Review, approved -> Edit + Deactivate,
+  // deactivated -> Reactivate. Delete is always available.
   function renderActions(user: ManagedUser, withLabels: boolean) {
     const fullWidth = withLabels ? "flex-1 gap-2 text-sm font-medium" : "";
 
     return (
       <>
-        {user.status !== "approved" ? (
+        {user.status === "pending" || user.status === "rejected" ? (
           <button
             type="button"
             onClick={() => openApproveDialog(user)}
@@ -642,16 +729,41 @@ export default function UserManagement({
             <UserCheck size={16} />
             {withLabels && "Review"}
           </button>
+        ) : user.status === "approved" ? (
+          <>
+            <button
+              type="button"
+              onClick={() => openEditForm(user)}
+              aria-label={`Edit ${user.fullName || "this user"}`}
+              title="Edit user"
+              className={`${iconBtn} ${fullWidth} border-slate-300 bg-white text-slate-600 hover:border-[#123D73] hover:bg-blue-50 hover:text-[#123D73]`}
+            >
+              <Pencil size={16} />
+              {withLabels && "Edit"}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setDeactivateTarget(user)}
+              aria-label={`Deactivate ${user.fullName || "this user"}`}
+              title="Deactivate account"
+              className={`${iconBtn} ${fullWidth} border-slate-300 bg-white text-slate-600 hover:border-amber-300 hover:bg-amber-50 hover:text-amber-700`}
+            >
+              <Ban size={16} />
+              {withLabels && "Deactivate"}
+            </button>
+          </>
         ) : (
           <button
             type="button"
-            onClick={() => openEditForm(user)}
-            aria-label={`Edit ${user.fullName || "this user"}`}
-            title="Edit user"
-            className={`${iconBtn} ${fullWidth} border-slate-300 bg-white text-slate-600 hover:border-[#123D73] hover:bg-blue-50 hover:text-[#123D73]`}
+            disabled={statusBusy}
+            onClick={() => setReactivateTarget(user)}
+            aria-label={`Reactivate ${user.fullName || "this user"}`}
+            title="Reactivate account"
+            className={`${iconBtn} ${fullWidth} border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 disabled:opacity-50`}
           >
-            <Pencil size={16} />
-            {withLabels && "Edit"}
+            <UserCheck size={16} />
+            {withLabels && "Reactivate"}
           </button>
         )}
 
@@ -926,12 +1038,13 @@ export default function UserManagement({
         <div className="hidden lg:block">
           <table className="w-full table-fixed text-left [&_td]:border-r [&_td]:border-slate-200 [&_th]:border-r [&_th]:border-white/20 [&_td:last-child]:border-r-0 [&_th:last-child]:border-r-0">
             {/* User, Role and Status share the width equally; Actions is only
-                as wide as its two buttons (w-32 = 80px buttons + padding) */}
+                as wide as its three buttons (w-44 = 3 x 36px buttons + gaps
+                + padding) */}
             <colgroup>
               <col />
               <col />
               <col />
-              <col className="w-32" />
+              <col className="w-44" />
             </colgroup>
             <thead className="border-b border-[#4438A8] bg-linear-to-r from-[#241C70] via-[#342992] to-[#5366C8]">
               <tr className="text-xs uppercase tracking-wide text-indigo-50">
@@ -974,6 +1087,7 @@ export default function UserManagement({
 
                     <td className="px-4 py-3.5">
                       <div className="flex gap-2">
+                        <Skeleton className="h-9 w-9" />
                         <Skeleton className="h-9 w-9" />
                         <Skeleton className="h-9 w-9" />
                       </div>
@@ -1472,6 +1586,130 @@ export default function UserManagement({
                   className="bg-linear-to-r from-[#342992] to-[#5366C8] px-3 py-3 text-sm font-semibold text-white shadow-sm transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {approving ? "Saving..." : "Approve"}
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {/* NEW: Deactivate Confirmation */}
+      {deactivateTarget &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-1100 flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-[2px]"
+            role="presentation"
+          >
+            <div
+              role="alertdialog"
+              aria-modal="true"
+              aria-labelledby="deactivate-user-title"
+              aria-describedby="deactivate-user-message"
+              className="w-full max-w-md border border-[#DCD6FF] bg-white p-6 shadow-2xl sm:p-8"
+            >
+              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-amber-50 text-amber-600">
+                <Ban size={26} />
+              </div>
+
+              <h2
+                id="deactivate-user-title"
+                className="mt-5 text-center text-xl font-bold text-[#27205C]"
+              >
+                Deactivate this account?
+              </h2>
+
+              <p
+                id="deactivate-user-message"
+                className="mt-2 text-center text-sm leading-6 text-slate-600"
+              >
+                <span className="font-semibold text-slate-900">
+                  {deactivateTarget.fullName || "This user"}
+                </span>{" "}
+                will no longer be able to sign in. You can reactivate the
+                account anytime.
+              </p>
+
+              <div className="mt-6 grid grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={() => setDeactivateTarget(null)}
+                  className="border border-[#D9D4EE] px-4 py-3 text-sm font-semibold text-[#5145B5] transition hover:bg-indigo-50"
+                >
+                  Cancel
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = deactivateTarget;
+                    setDeactivateTarget(null);
+                    void performStatusChange(target, "deactivate");
+                  }}
+                  className="bg-amber-600 px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-amber-700"
+                >
+                  Yes, deactivate
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {/* NEW: Reactivate Confirmation */}
+      {reactivateTarget &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-1100 flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-[2px]"
+            role="presentation"
+          >
+            <div
+              role="alertdialog"
+              aria-modal="true"
+              aria-labelledby="reactivate-user-title"
+              aria-describedby="reactivate-user-message"
+              className="w-full max-w-md border border-[#DCD6FF] bg-white p-6 shadow-2xl sm:p-8"
+            >
+              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-emerald-50 text-emerald-700">
+                <UserCheck size={26} />
+              </div>
+
+              <h2
+                id="reactivate-user-title"
+                className="mt-5 text-center text-xl font-bold text-[#27205C]"
+              >
+                Reactivate this account?
+              </h2>
+
+              <p
+                id="reactivate-user-message"
+                className="mt-2 text-center text-sm leading-6 text-slate-600"
+              >
+                <span className="font-semibold text-slate-900">
+                  {reactivateTarget.fullName || "This user"}
+                </span>{" "}
+                will be able to sign in again with their current role and
+                team.
+              </p>
+
+              <div className="mt-6 grid grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={() => setReactivateTarget(null)}
+                  className="border border-[#D9D4EE] px-4 py-3 text-sm font-semibold text-[#5145B5] transition hover:bg-indigo-50"
+                >
+                  Cancel
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = reactivateTarget;
+                    setReactivateTarget(null);
+                    void performStatusChange(target, "reactivate");
+                  }}
+                  className="bg-emerald-600 px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-700"
+                >
+                  Yes, reactivate
                 </button>
               </div>
             </div>

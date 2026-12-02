@@ -68,13 +68,18 @@ export async function proxy(request: NextRequest) {
   }
 
   // 3. Only approved accounts may use the system.
+  // CHANGED: deactivated accounts get their own message.
   if (profile.status !== "approved") {
     await supabase.auth.signOut();
-    return redirectTo(
+
+    const reason =
       profile.status === "rejected"
-        ? "/login?error=rejected"
-        : "/login?error=pending"
-    );
+        ? "rejected"
+        : profile.status === "deactivated"
+        ? "deactivated"
+        : "pending";
+
+    return redirectTo(`/login?error=${reason}`);
   }
 
   const isAdminRole =

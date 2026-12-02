@@ -26,9 +26,16 @@ export async function GET(request: Request) {
       })
     : await supabase.auth.exchangeCodeForSession(code!);
 
+  // CHANGED: a deactivated account is banned in Supabase Auth.
   if (error) {
     console.error("AUTH CALLBACK ERROR:", error.message);
-    return NextResponse.redirect(`${origin}/login?error=callback`);
+
+    const banned =
+      error.code === "user_banned" || /banned/i.test(error.message);
+
+    return NextResponse.redirect(
+      `${origin}/login?error=${banned ? "deactivated" : "callback"}`
+    );
   }
 
   // Password reset link: go straight to the new-password page.
@@ -58,13 +65,18 @@ export async function GET(request: Request) {
   }
 
   // Google sign-ups stay pending until an administrator approves them.
+  // CHANGED: deactivated accounts get their own message.
   if (profile.status !== "approved") {
     await supabase.auth.signOut();
-    return NextResponse.redirect(
-      `${origin}/login?error=${
-        profile.status === "rejected" ? "rejected" : "pending"
-      }`
-    );
+
+    const reason =
+      profile.status === "rejected"
+        ? "rejected"
+        : profile.status === "deactivated"
+        ? "deactivated"
+        : "pending";
+
+    return NextResponse.redirect(`${origin}/login?error=${reason}`);
   }
 
   // Record the successful Google login (before any redirect).

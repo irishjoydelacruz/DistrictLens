@@ -18,6 +18,7 @@ import {
   getReportAffectedLabel,
   getReportSourceDisplay,
   getReportSourceLocation,
+  getReportSpecificArea,
   reportAffectsBarangay,
   type Report,
   type Status,
@@ -321,6 +322,24 @@ function PageBanner({
 
 const statuses: Status[] = ["Active", "Monitoring", "Normal"];
 
+// What each status means, in plain words for the public.
+const statusMeaning: Record<Status, { summary: string; map: string }> = {
+  Active: {
+    summary:
+      "A critical water service incident has been reported and needs urgent attention.",
+    map: "Shown in red on the map. Red shows how serious the incident is, not that the whole barangay is affected.",
+  },
+  Monitoring: {
+    summary: "A minor issue has been reported and is being monitored.",
+    map: "Shown in yellow when the most serious incident in the barangay is a Monitoring one.",
+  },
+  Normal: {
+    summary:
+      "No current issue is recorded, or the reported incident has been resolved.",
+    map: "Shown in green. It is set once our field team marks the task as resolved.",
+  },
+};
+
 // Lower number = more critical = shown first when sorting by criticality.
 const statusRank: Record<Status, number> = {
   Active: 0,
@@ -435,6 +454,7 @@ export default function PublicMapContent({
         getReportAffectedAreas(report).some((area) =>
           area.toLocaleLowerCase().includes(query),
         ) ||
+        getReportSpecificArea(report).toLocaleLowerCase().includes(query) ||
         report.barangay.toLocaleLowerCase().includes(query) ||
         report.title.toLocaleLowerCase().includes(query) ||
         report.type.toLocaleLowerCase().includes(query);
@@ -544,7 +564,10 @@ export default function PublicMapContent({
         />
 
         {/* HOW TO USE + LEGEND */}
-        <section className="flex flex-col gap-5 border border-slate-300 bg-white px-4 py-4 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
+        <section
+          className="border border-slate-300 bg-white px-4 py-4 sm:px-6"
+          aria-label="Map guide and status legend"
+        >
           <div className="min-w-0">
             <h2 className="text-lg font-bold text-[#123D73]">
               How to use the map
@@ -555,28 +578,40 @@ export default function PublicMapContent({
             </p>
           </div>
 
-          {/* Always one line. Smaller text and tighter gaps on phones. */}
-          <div
-            className="flex flex-nowrap items-center gap-x-3 sm:gap-x-6"
-            role="group"
-            aria-label="Map status legend"
-          >
-            <span className="text-xs font-bold uppercase tracking-[0.06em] text-slate-500 sm:text-sm sm:tracking-[0.08em]">
-              Status
-            </span>
+          <div className="mt-5 border-t border-slate-200 pt-5">
+            <h3 className="text-sm font-bold uppercase tracking-[0.08em] text-slate-500">
+              What the colors mean
+            </h3>
 
-            {statuses.map((status) => (
-              <span
-                key={status}
-                className="inline-flex items-center gap-1.5 whitespace-nowrap text-xs font-semibold text-slate-700 sm:gap-2 sm:text-sm"
-              >
-                <span
-                  aria-hidden="true"
-                  className={`h-2.5 w-2.5 rounded-full sm:h-3 sm:w-3 ${statusTone[status].dot}`}
-                />
-                {status}
-              </span>
-            ))}
+            <dl className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-4">
+              {statuses.map((status) => (
+                <div
+                  key={status}
+                  className={`border border-t-[3px] border-slate-300 bg-slate-50 p-4 ${statusTone[status].top}`}
+                >
+                  <dt className="flex items-center gap-2 text-base font-bold text-slate-900">
+                    <span
+                      aria-hidden="true"
+                      className={`h-3 w-3 rounded-full ${statusTone[status].dot}`}
+                    />
+                    {status}
+                  </dt>
+
+                  <dd className="mt-2 text-sm leading-6 text-slate-700">
+                    {statusMeaning[status].summary}
+                  </dd>
+
+                  <dd className="mt-2 text-sm leading-6 text-slate-500">
+                    {statusMeaning[status].map}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+
+            <p className="mt-4 text-sm leading-6 text-slate-500">
+              If a barangay has more than one incident, the map shows the color
+              of the most serious one.
+            </p>
           </div>
         </section>
 
@@ -940,6 +975,15 @@ export default function PublicMapContent({
                           </span>{" "}
                           {getReportAffectedAreas(report).join(", ")}
                         </p>
+
+                        {getReportSpecificArea(report) && (
+                          <p className="mt-2 wrap-break-word text-sm leading-6 text-slate-600">
+                            <span className="font-semibold text-slate-700">
+                              Affected area:
+                            </span>{" "}
+                            {getReportSpecificArea(report)}
+                          </p>
+                        )}
 
                         <p className="mt-2 line-clamp-2 text-sm leading-6 text-slate-600">
                           {report.description}

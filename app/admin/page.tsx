@@ -15,6 +15,7 @@ import CustomerReports, {
 } from "./modules/customer-reports";
 import FrequentIncidents from "./modules/frequent-incidents";
 import Deployment from "./modules/deployment";
+import Archive from "./modules/archive";
 import UserManagement from "./modules/user-management";
 import ActivityLog from "./modules/activity-log";
 import ChangePasswordModal from "./modules/change-password";
@@ -27,9 +28,13 @@ const sections = [
   "submissions",
   "assignments",
   "analytics",
+  "archive",
   "users",
   "activity-log",
 ];
+
+// Roles that can open the Archive section.
+const ARCHIVE_ROLES = ["super_admin", "customer_service"];
 
 function parseSection(value: string | null): string {
   return value && sections.includes(value) ? value : "dashboard";
@@ -147,6 +152,17 @@ function AdminPortal() {
               return current;
             });
           }
+
+          // Archive is only for super admin and customer service.
+          if (!ARCHIVE_ROLES.includes(profile.role)) {
+            setActiveSection((current) => {
+              if (current === "archive") {
+                updateUrl("dashboard", true);
+                return "dashboard";
+              }
+              return current;
+            });
+          }
         }
       } catch (error) {
         console.error("Unable to load current user:", error);
@@ -248,6 +264,10 @@ function AdminPortal() {
       (section === "users" || section === "activity-log") &&
       userRoleKey !== "super_admin"
     ) {
+      return;
+    }
+
+    if (section === "archive" && !ARCHIVE_ROLES.includes(userRoleKey)) {
       return;
     }
 
@@ -499,6 +519,9 @@ function AdminPortal() {
 
         {activeSection === "analytics" && <FrequentIncidents />}
 
+        {activeSection === "archive" &&
+          ARCHIVE_ROLES.includes(userRoleKey) && <Archive />}
+
         {activeSection === "users" &&
           userRoleKey === "super_admin" && <UserManagement />}
 
@@ -514,6 +537,7 @@ function AdminPortal() {
           "submissions",
           "assignments",
           "analytics",
+          "archive",
           "users",
           "activity-log",
         ].includes(activeSection) && (

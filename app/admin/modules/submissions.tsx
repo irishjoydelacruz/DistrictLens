@@ -367,6 +367,11 @@ export default function Submissions() {
 
   const [etrOpen, setEtrOpen] = useState(false);
   const [confirmSave, setConfirmSave] = useState(false);
+
+  // Archive: the resolved report waiting for confirmation.
+  const [archiveTarget, setArchiveTarget] = useState<Incident | null>(null);
+  const [archiving, setArchiving] = useState(false);
+
   const [calendarMonth, setCalendarMonth] = useState(() => {
     const today = new Date();
     return new Date(today.getFullYear(), today.getMonth(), 1);
@@ -388,11 +393,13 @@ export default function Submissions() {
       stationResult,
       assignmentResult,
     ] = await Promise.all([
+        // Archived reports are hidden here; they live in the Archive tab.
         supabase
           .from("incidents")
           .select(
             "id, barangay_code, incident_type, status, etr, reported_at, updated_at, description, pumping_station_id, affected_area"
           )
+          .is("archived_at", null)
           .order("updated_at", { ascending: false }),
 
         supabase
@@ -508,8 +515,8 @@ export default function Submissions() {
     void loadData();
   }, [loadData]);
 
-  // Auto refresh (paused while a save is in progress)
-  useAutoRefresh(() => void loadData(true), !saving);
+  // Auto refresh (paused while a save or archive is in progress)
+  useAutoRefresh(() => void loadData(true), !saving && !archiving);
 
   // Go back to page 1 whenever a filter changes
   // (a background refresh does NOT reset the page).
@@ -951,6 +958,52 @@ export default function Submissions() {
     setActionError("");
   };
 
+  // Moves a resolved (green) report to the Archive tab.
+  const archiveIncident = async () => {
+    if (!archiveTarget) return;
+
+    setArchiving(true);
+
+    const supabase = createClient();
+    const target = archiveTarget;
+
+    const { data, error } = await supabase
+      .from("incidents")
+      .update({ archived_at: new Date().toISOString() })
+      .eq("id", target.id)
+      .eq("status", "green")
+      .select("id");
+
+    if (error || !data || data.length === 0) {
+      console.error("Error archiving incident:", error);
+
+      setLoadError(
+        error
+          ? `Could not archive the report: ${error.message}`
+          : "Only resolved reports can be archived."
+      );
+      setArchiving(false);
+      setArchiveTarget(null);
+      return;
+    }
+
+    await logActivity({
+      action: "report.archive",
+      entityType: "incident",
+      entityId: target.id,
+      details: `archived incident report INC-${String(target.id).padStart(4, "0")}.`,
+    });
+
+    setIncidents((current) =>
+      current.filter((item) => item.id !== target.id)
+    );
+
+    if (selectedIncident?.id === target.id) closeModal();
+
+    setArchiveTarget(null);
+    setArchiving(false);
+  };
+
   const years = Array.from(
     new Set(
       incidents
@@ -1055,7 +1108,7 @@ export default function Submissions() {
             } w-full lg:block lg:w-56`}
           >
             <label htmlFor="archive-mode" className={labelClass}>
-              Archive view
+              View by date
             </label>
 
             <Dropdown
@@ -1360,7 +1413,7 @@ export default function Submissions() {
                       No matching submissions
                     </p>
                     <p className="mt-2 text-base text-slate-500">
-                      Try changing your search or archive filters.
+                      Try changing your search or date filters.
                     </p>
                   </td>
                 </tr>
@@ -1524,10 +1577,10 @@ export default function Submissions() {
                       </td>
 
                       <td className="px-2 py-5">
-                        <div className="flex flex-wrap items-center justify-center gap-2">
+                        <div className="mx-auto grid w-full max-w-40 grid-cols-2 gap-2">
                           <button
                             onClick={() => openView(incident)}
-                            className="h-9 w-16 border border-slate-300 bg-white text-center text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50"
+                            className="h-9 border border-slate-300 bg-white text-center text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50"
                           >
                             View
                           </button>
@@ -1535,10 +1588,19 @@ export default function Submissions() {
                           {/* FIX: Pass the incident through a callback. */}
                           <button
                             onClick={() => beginEdit(incident)}
-                            className="h-9 w-16 bg-[#123D73] text-center text-sm font-medium text-white transition-colors hover:bg-[#0D2F59]"
+                            className="h-9 bg-[#123D73] text-center text-sm font-medium text-white transition-colors hover:bg-[#0D2F59]"
                           >
                             Edit
                           </button>
+
+                          {incident.status === "green" && (
+                            <button
+                              onClick={() => setArchiveTarget(incident)}
+                              className="col-span-2 h-9 border border-slate-300 bg-white text-center text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50"
+                            >
+                              Archive
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -1570,7 +1632,7 @@ export default function Submissions() {
                 No matching submissions
               </p>
               <p className="mt-2 text-sm text-slate-500">
-                Try changing your search or archive filters.
+                Try changing your search or date filters.
               </p>
             </div>
           ) : (
@@ -1726,6 +1788,15 @@ export default function Submissions() {
                       Edit
                     </button>
                   </div>
+
+                  {incident.status === "green" && (
+                    <button
+                      onClick={() => setArchiveTarget(incident)}
+                      className="mt-2 h-10 w-full border border-slate-300 bg-white text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50"
+                    >
+                      Archive
+                    </button>
+                  )}
                 </article>
               );
             })
@@ -2415,6 +2486,15 @@ export default function Submissions() {
                     Close
                   </button>
 
+                  {selectedIncident.status === "green" && (
+                    <button
+                      onClick={() => setArchiveTarget(selectedIncident)}
+                      className={`${btnSecondary} flex-1 sm:flex-none`}
+                    >
+                      Archive
+                    </button>
+                  )}
+
                   <button
                     onClick={() => beginEdit(selectedIncident)}
                     className={`${btnPrimary} flex-1 sm:flex-none`}
@@ -2495,6 +2575,59 @@ export default function Submissions() {
                   className="bg-linear-to-r from-[#342992] to-[#5366C8] px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:brightness-110 disabled:opacity-50"
                 >
                   Yes, save changes
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {archiveTarget &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-1100 flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-[2px]"
+            role="presentation"
+          >
+            <div
+              role="alertdialog"
+              aria-modal="true"
+              aria-labelledby="archive-title"
+              aria-describedby="archive-message"
+              className="w-full max-w-md border border-[#DCD6FF] bg-white p-6 shadow-2xl sm:p-8"
+            >
+              <h2
+                id="archive-title"
+                className="text-center text-xl font-bold text-[#27205C]"
+              >
+                Archive this report?
+              </h2>
+
+              <p
+                id="archive-message"
+                className="mt-2 text-center text-sm leading-6 text-slate-600"
+              >
+                INC-{String(archiveTarget.id).padStart(4, "0")} will be moved
+                to the Archive and kept for 3 years, then permanently
+                deleted. You can restore it from the Archive before then.
+              </p>
+
+              <div className="mt-6 grid grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  disabled={archiving}
+                  onClick={() => setArchiveTarget(null)}
+                  className="border border-[#D9D4EE] px-4 py-3 text-sm font-semibold text-[#5145B5] transition hover:bg-indigo-50 disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+
+                <button
+                  type="button"
+                  disabled={archiving}
+                  onClick={() => void archiveIncident()}
+                  className="bg-linear-to-r from-[#342992] to-[#5366C8] px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:brightness-110 disabled:opacity-50"
+                >
+                  {archiving ? "Archiving..." : "Yes, archive"}
                 </button>
               </div>
             </div>

@@ -144,6 +144,30 @@ const menuItems = [
     ),
   },
   {
+    id: "archive",
+    label: "Archive",
+    // Visible to super admin and customer service only.
+    // Change "customer_service" if your role value is spelled differently.
+    allowedRoles: ["super_admin", "customer_service"],
+    icon: (
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        width="18"
+        height="18"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <rect x="3" y="4" width="18" height="4" rx="1" />
+        <path d="M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8" />
+        <path d="M10 12h4" />
+      </svg>
+    ),
+  },
+  {
     id: "users",
     label: "User Management",
     superAdminOnly: true,
@@ -274,6 +298,10 @@ export default function Sidebar({
   const visibleMenuItems = menuItems.filter((item) => {
     if (item.superAdminOnly) {
       return userRole === "super_admin";
+    }
+
+    if (item.allowedRoles) {
+      return item.allowedRoles.includes(userRole);
     }
 
     return true;

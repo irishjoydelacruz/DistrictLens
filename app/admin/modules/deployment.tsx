@@ -33,6 +33,7 @@ type IncidentInfo = {
   etr: string | null;
   pumping_station_id: number | null;
   affected_area: string | null;
+  archived_at: string | null;
 };
 
 type DeploymentRow = {
@@ -379,6 +380,9 @@ export default function Deployment() {
     IncidentBarangay[]
   >([]);
 
+  // Every team, so the Team filter also lists teams with no assignment yet.
+  const [teamNames, setTeamNames] = useState<string[]>([]);
+
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
@@ -408,7 +412,7 @@ export default function Deployment() {
 
     const supabase = createClient();
 
-    const [deploymentResult, affectedResult, stationResult] =
+    const [deploymentResult, affectedResult, stationResult, teamResult] =
       await Promise.all([
         supabase
           .from("deployments")
@@ -429,7 +433,8 @@ export default function Deployment() {
               description,
               etr,
               pumping_station_id,
-              affected_area
+              affected_area,
+              archived_at
             ),
             team:teams (
               name
@@ -445,6 +450,8 @@ export default function Deployment() {
         supabase
           .from("pumping_stations")
           .select("id, name, location"),
+
+        supabase.from("teams").select("name"),
       ]);
 
     if (deploymentResult.error) {
@@ -459,12 +466,16 @@ export default function Deployment() {
       return;
     }
 
+    // Archived incidents are moved to the Archive tab, so their
+    // assignments are hidden here.
     setDeployments(
-      (deploymentResult.data ?? []).map((row: any) => ({
-        ...row,
-        incident: pickOne<IncidentInfo>(row.incident),
-        team: pickOne<{ name: string }>(row.team),
-      })) as DeploymentRow[]
+      (deploymentResult.data ?? [])
+        .map((row: any) => ({
+          ...row,
+          incident: pickOne<IncidentInfo>(row.incident),
+          team: pickOne<{ name: string }>(row.team),
+        }))
+        .filter((row: any) => !row.incident?.archived_at) as DeploymentRow[]
     );
 
     if (affectedResult.error) {
@@ -487,6 +498,17 @@ export default function Deployment() {
       if (!silent) setStations([]);
     } else {
       setStations((stationResult.data ?? []) as PumpingStation[]);
+    }
+
+    // The team list is only for the filter; a failure here is not fatal.
+    if (teamResult.error) {
+      console.error("Error loading teams:", teamResult.error);
+    } else {
+      setTeamNames(
+        ((teamResult.data ?? []) as { name: string | null }[])
+          .map((item) => item.name)
+          .filter(Boolean) as string[]
+      );
     }
 
     setLoadError("");
@@ -567,13 +589,14 @@ export default function Deployment() {
   const teamOptions = useMemo(
     () =>
       Array.from(
-        new Set(
-          deployments
+        new Set([
+          ...teamNames,
+          ...(deployments
             .map((item) => item.team?.name)
-            .filter(Boolean) as string[]
-        )
+            .filter(Boolean) as string[]),
+        ])
       ).sort((a, b) => a.localeCompare(b)),
-    [deployments]
+    [deployments, teamNames]
   );
 
   const counts = useMemo(() => {

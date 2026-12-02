@@ -31,9 +31,10 @@ async function verifySuperAdmin() {
 
   const adminSupabase = createAdminClient();
 
+  // CHANGED: also read `status` so a deactivated admin is blocked right away.
   const { data: profile, error } = await adminSupabase
     .from("profiles")
-    .select("id, role")
+    .select("id, role, status")
     .eq("id", user.id)
     .maybeSingle();
 
@@ -48,7 +49,12 @@ async function verifySuperAdmin() {
     };
   }
 
-  if (!profile || profile.role !== "super_admin") {
+  // CHANGED: the admin must also be "approved" (not deactivated).
+  if (
+    !profile ||
+    profile.role !== "super_admin" ||
+    profile.status !== "approved"
+  ) {
     return {
       response: NextResponse.json(
         { error: "Only Super Admin can manage user accounts." },
@@ -283,7 +289,8 @@ export async function POST(request: Request) {
   }
 }
 
-// PATCH: reset password, approve / reject, or update name, role and team
+// PATCH: reset password, approve / reject, deactivate / reactivate,
+// or update name, role and team
 export async function PATCH(request: Request) {
   try {
     const access = await verifySuperAdmin();
@@ -458,6 +465,106 @@ export async function PATCH(request: Request) {
       }
 
       return NextResponse.json({ message: "Account approved." });
+    }
+
+    // ---------- NEW: Deactivate or reactivate an account ----------
+    if (body.action === "deactivate" || body.action === "reactivate") {
+      const targetId = typeof body.id === "string" ? body.id : "";
+      const deactivating = body.action === "deactivate";
+
+      if (!targetId) {
+        return NextResponse.json(
+          { error: "User ID is required." },
+          { status: 400 }
+        );
+      }
+
+      if (targetId === currentUser.id) {
+        return NextResponse.json(
+          { error: "You cannot change your own account status." },
+          { status: 400 }
+        );
+      }
+
+      const { data: statusTarget, error: statusTargetError } =
+        await adminSupabase
+          .from("profiles")
+          .select("id, status")
+          .eq("id", targetId)
+          .maybeSingle();
+
+      if (statusTargetError) {
+        return NextResponse.json(
+          { error: "Unable to find the selected account." },
+          { status: 500 }
+        );
+      }
+
+      if (!statusTarget) {
+        return NextResponse.json(
+          { error: "User account not found." },
+          { status: 404 }
+        );
+      }
+
+      if (deactivating && statusTarget.status !== "approved") {
+        return NextResponse.json(
+          { error: "Only approved accounts can be deactivated." },
+          { status: 400 }
+        );
+      }
+
+      if (!deactivating && statusTarget.status !== "deactivated") {
+        return NextResponse.json(
+          { error: "This account is not deactivated." },
+          { status: 400 }
+        );
+      }
+
+      // 1. Block (or unblock) the login itself in Supabase Auth.
+      const { error: banError } =
+        await adminSupabase.auth.admin.updateUserById(targetId, {
+          ban_duration: deactivating ? "876000h" : "none",
+        });
+
+      if (banError) {
+        console.error("BAN USER ERROR:", banError.message);
+
+        return NextResponse.json(
+          {
+            error: deactivating
+              ? "Unable to deactivate the account."
+              : "Unable to reactivate the account.",
+          },
+          { status: 500 }
+        );
+      }
+
+      // 2. Update the profile status. Role and team stay as they were.
+      const { error: statusError } = await adminSupabase
+        .from("profiles")
+        .update({ status: deactivating ? "deactivated" : "approved" })
+        .eq("id", targetId);
+
+      if (statusError) {
+        console.error("UPDATE STATUS ERROR:", statusError.message);
+
+        // Roll the ban back so profile and login stay matched.
+        await adminSupabase.auth.admin.updateUserById(targetId, {
+          ban_duration: deactivating ? "none" : "876000h",
+        });
+
+        return NextResponse.json(
+          { error: "Unable to update the account status." },
+          { status: 500 }
+        );
+      }
+
+      return NextResponse.json({
+        message: deactivating
+          ? "Account deactivated."
+          : "Account reactivated.",
+      });
     }
 
     // ---------- Update name, email, role and team ----------

@@ -22,6 +22,7 @@ import {
   getReportAffectedAreas,
   getReportAffectedLabel,
   getReportSourceDisplay,
+  getReportSpecificArea,
   reportAffectsBarangay,
   type Report,
 } from "../data/mock-data";
@@ -805,6 +806,15 @@ export default function HistoryContent({
                               "No affected area recorded."}
                           </p>
 
+                          {getReportSpecificArea(report) && (
+                            <p className="mt-2.5 wrap-break-word text-base leading-7 text-slate-600">
+                              <span className="font-semibold text-slate-700">
+                                Affected area:
+                              </span>{" "}
+                              {getReportSpecificArea(report)}
+                            </p>
+                          )}
+
                           <p className="mt-2 wrap-break-word text-base leading-7 text-slate-600 sm:mt-1.5">
                             <span className="font-semibold text-slate-700">
                               Estimated restoration:
@@ -995,6 +1005,17 @@ function HistoryReportModal({
               {getReportAffectedAreas(report).join(", ") ||
                 "No affected area was specified in this record."}
             </p>
+
+            {getReportSpecificArea(report) && (
+              <>
+                <p className="mt-4 text-xs font-bold uppercase tracking-wider text-slate-500">
+                  Affected area
+                </p>
+                <p className="mt-2 wrap-break-word text-sm leading-6 text-slate-800">
+                  {getReportSpecificArea(report)}
+                </p>
+              </>
+            )}
           </div>
 
           <div>
