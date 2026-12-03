@@ -31,7 +31,7 @@ async function verifySuperAdmin() {
 
   const adminSupabase = createAdminClient();
 
-  // CHANGED: also read `status` so a deactivated admin is blocked right away.
+  // Also read `status` so a deactivated admin is blocked right away.
   const { data: profile, error } = await adminSupabase
     .from("profiles")
     .select("id, role, status")
@@ -49,7 +49,7 @@ async function verifySuperAdmin() {
     };
   }
 
-  // CHANGED: the admin must also be "approved" (not deactivated).
+  // The admin must also be "approved" (not deactivated).
   if (
     !profile ||
     profile.role !== "super_admin" ||
@@ -467,7 +467,7 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ message: "Account approved." });
     }
 
-    // ---------- NEW: Deactivate or reactivate an account ----------
+    // ---------- Deactivate or reactivate an account ----------
     if (body.action === "deactivate" || body.action === "reactivate") {
       const targetId = typeof body.id === "string" ? body.id : "";
       const deactivating = body.action === "deactivate";
@@ -567,24 +567,18 @@ export async function PATCH(request: Request) {
       });
     }
 
-    // ---------- Update name, email, role and team ----------
+    // ---------- Update name, role and team ----------
+    // The email is NOT changed here. Users change their own email and confirm
+    // it by email; a database trigger then syncs profiles.email.
     const id = typeof body.id === "string" ? body.id : "";
     const fullName =
       typeof body.fullName === "string" ? body.fullName.trim() : "";
     const role = body.role;
     const teamId = readTeamId(body.teamId);
-    const newEmail = readEmail(body.email);
 
     if (!id || !fullName || !isValidRole(role)) {
       return NextResponse.json(
         { error: "User ID, full name, and valid role are required." },
-        { status: 400 }
-      );
-    }
-
-    if (!isValidEmail(newEmail)) {
-      return NextResponse.json(
-        { error: "Enter a valid email address." },
         { status: 400 }
       );
     }
@@ -646,72 +640,10 @@ export async function PATCH(request: Request) {
       }
     }
 
-    const { data: currentAuth, error: currentAuthError } =
-      await adminSupabase.auth.admin.getUserById(id);
-
-    if (currentAuthError || !currentAuth.user) {
-      return NextResponse.json(
-        { error: "Unable to find the login account." },
-        { status: 500 }
-      );
-    }
-
-    const previousEmail = (currentAuth.user.email ?? "").toLowerCase();
-    const emailChanged = previousEmail !== newEmail;
-
-    if (emailChanged) {
-      // The email must not belong to another account.
-      const { data: emailTaken, error: emailCheckError } = await adminSupabase
-        .from("profiles")
-        .select("id")
-        .eq("email", newEmail)
-        .neq("id", id)
-        .maybeSingle();
-
-      if (emailCheckError) {
-        return NextResponse.json(
-          { error: "Unable to check existing accounts." },
-          { status: 500 }
-        );
-      }
-
-      if (emailTaken) {
-        return NextResponse.json(
-          { error: "Another account already uses this email." },
-          { status: 409 }
-        );
-      }
-
-      // Changes the login email. The password stays the same.
-      const { error: emailError } =
-        await adminSupabase.auth.admin.updateUserById(id, {
-          email: newEmail,
-          email_confirm: true,
-        });
-
-      if (emailError) {
-        console.error("UPDATE AUTH EMAIL ERROR:", emailError.message);
-
-        const alreadyUsed = /already|registered|exists/i.test(
-          emailError.message
-        );
-
-        return NextResponse.json(
-          {
-            error: alreadyUsed
-              ? "Another account already uses this email."
-              : "Unable to update the login email.",
-          },
-          { status: alreadyUsed ? 409 : 500 }
-        );
-      }
-    }
-
     const { error: updateError } = await adminSupabase
       .from("profiles")
       .update({
         full_name: fullName,
-        email: newEmail,
         role,
         team_id: role === "field_worker" ? teamId : null,
       })
@@ -719,14 +651,6 @@ export async function PATCH(request: Request) {
 
     if (updateError) {
       console.error("UPDATE PROFILE ERROR:", updateError.message);
-
-      // Roll the login email back so profile and login stay matched.
-      if (emailChanged && previousEmail) {
-        await adminSupabase.auth.admin.updateUserById(id, {
-          email: previousEmail,
-          email_confirm: true,
-        });
-      }
 
       return NextResponse.json(
         { error: "Unable to update the user profile." },

@@ -19,6 +19,7 @@ import Archive from "./modules/archive";
 import UserManagement from "./modules/user-management";
 import ActivityLog from "./modules/activity-log";
 import ChangePasswordModal from "./modules/change-password";
+import ChangeEmailModal from "./modules/change-email";
 import BackToTop from "@/app/(public)/components/back-to-top";
 
 const sections = [
@@ -81,6 +82,8 @@ function AdminPortal() {
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   // Change password popup.
   const [isChangePasswordOpen, setIsChangePasswordOpen] = useState(false);
+  // Change email popup.
+  const [isChangeEmailOpen, setIsChangeEmailOpen] = useState(false);
 
   /* LOAD CURRENT USER */
 
@@ -446,6 +449,34 @@ function AdminPortal() {
                       role="menuitem"
                       onClick={() => {
                         setIsUserMenuOpen(false);
+                        setIsChangeEmailOpen(true);
+                      }}
+                      className="flex w-full items-center gap-3 px-3 py-3 text-left text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-[#123D73]"
+                    >
+                      <svg
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.8"
+                        className="h-5 w-5"
+                        aria-hidden="true"
+                      >
+                        <rect x="3" y="5" width="18" height="14" rx="2" />
+                        <path
+                          d="m3 7 9 6 9-6"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
+
+                      Change Email
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setIsUserMenuOpen(false);
                         setLogoutStep("confirm");
                       }}
                       className="flex w-full items-center gap-3 px-3 py-3 text-left text-sm font-medium text-slate-700 transition-colors hover:bg-red-50 hover:text-red-700"
@@ -697,6 +728,13 @@ function AdminPortal() {
       <ChangePasswordModal
         open={isChangePasswordOpen}
         onClose={() => setIsChangePasswordOpen(false)}
+      />
+
+      {/* CHANGE EMAIL POPUP */}
+
+      <ChangeEmailModal
+        open={isChangeEmailOpen}
+        onClose={() => setIsChangeEmailOpen(false)}
       />
 
       {/* BACK TO TOP */}

@@ -53,7 +53,6 @@ const heroWaveCss = `
 }
 `;
 
-// CHANGED: added "deactivated"
 const QUERY_ERRORS: Record<string, string> = {
   profile: "Unable to verify your account. Please sign in again.",
   role: "Your account does not have a valid role.",
@@ -91,6 +90,8 @@ function LoginForm() {
       ? "Password updated. You can now log in."
       : noticeParam === "verified"
       ? "Email verified. Wait for the administrator to approve your account, then log in."
+      : noticeParam === "emailchanged"
+      ? "Email updated. Please log in with your new email."
       : "";
 
   const [year, setYear] = useState<number | null>(null);
@@ -183,7 +184,7 @@ function LoginForm() {
         password,
       });
 
-      // CHANGED: a deactivated account is banned in Supabase Auth, so sign-in
+      // A deactivated account is banned in Supabase Auth, so sign-in
       // fails with "user_banned". Show a clear message and do not count it as
       // a failed attempt.
       if (loginError) {

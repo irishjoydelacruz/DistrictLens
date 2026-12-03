@@ -28,7 +28,6 @@ type UserRole =
   | "customer_service"
   | "field_worker";
 
-// CHANGED: added "deactivated"
 type UserStatus = "pending" | "approved" | "rejected" | "deactivated";
 
 type ManagedUser = {
@@ -61,7 +60,6 @@ const roleColors: Record<UserRole, string> = {
   field_worker: "border-amber-200 bg-amber-50 text-amber-800",
 };
 
-// CHANGED: added Deactivated
 const statusOptions = [
   { value: "all", label: "All Statuses" },
   { value: "pending", label: "Pending" },
@@ -70,7 +68,6 @@ const statusOptions = [
   { value: "deactivated", label: "Deactivated" },
 ];
 
-// CHANGED: added deactivated
 const statusColors: Record<UserStatus, string> = {
   pending: "border-amber-200 bg-amber-50 text-amber-800",
   approved: "border-emerald-200 bg-emerald-50 text-emerald-800",
@@ -99,7 +96,6 @@ function isUserRole(value: unknown): value is UserRole {
   );
 }
 
-// CHANGED: accepts "deactivated"
 function isUserStatus(value: unknown): value is UserStatus {
   return (
     value === "pending" ||
@@ -134,6 +130,8 @@ export default function UserManagement({
     useState<ManagedUser | null>(null);
 
   const [fullName, setFullName] = useState("");
+  // The email is shown read-only in the Edit modal. Users change their own
+  // email from their account menu.
   const [email, setEmail] = useState("");
   const [role, setRole] =
     useState<UserRole>("customer_service");
@@ -146,15 +144,15 @@ export default function UserManagement({
   const [deleteTarget, setDeleteTarget] =
     useState<ManagedUser | null>(null);
 
-  // NEW: account waiting for deactivate confirmation (styled dialog)
+  // Account waiting for deactivate confirmation (styled dialog)
   const [deactivateTarget, setDeactivateTarget] =
     useState<ManagedUser | null>(null);
 
-  // NEW: account waiting for reactivate confirmation (styled dialog)
+  // Account waiting for reactivate confirmation (styled dialog)
   const [reactivateTarget, setReactivateTarget] =
     useState<ManagedUser | null>(null);
 
-  // NEW: true while a deactivate / reactivate request is running
+  // True while a deactivate / reactivate request is running
   const [statusBusy, setStatusBusy] = useState(false);
 
   // Approve / reject dialog for pending (or rejected) accounts
@@ -259,7 +257,6 @@ export default function UserManagement({
   }, [loadUsers]);
 
   // Auto refresh (paused while saving, approving or changing status)
-  // CHANGED: also paused while statusBusy
   useAutoRefresh(
     () => void loadUsers(true),
     !saving && !approving && !statusBusy
@@ -292,7 +289,7 @@ export default function UserManagement({
     setTeamId(user.teamId ?? "");
   }
 
-  // Update account
+  // Update account (name, role and team only; the email is not editable here)
   async function handleSubmit(
     event: React.FormEvent<HTMLFormElement>
   ) {
@@ -305,11 +302,6 @@ export default function UserManagement({
 
     if (!fullName.trim()) {
       setError("Please enter the user's full name.");
-      return;
-    }
-
-    if (!email.trim()) {
-      setError("Please enter the user's email address.");
       return;
     }
 
@@ -329,7 +321,6 @@ export default function UserManagement({
         body: JSON.stringify({
           id: editingUser.id,
           fullName: fullName.trim(),
-          email: email.trim(),
           role,
           teamId: role === "field_worker" ? teamId : null,
         }),
@@ -411,7 +402,7 @@ export default function UserManagement({
     }
   }
 
-  // NEW: deactivate or reactivate an account
+  // Deactivate or reactivate an account
   async function performStatusChange(
     user: ManagedUser,
     action: "deactivate" | "reactivate"
@@ -581,7 +572,7 @@ export default function UserManagement({
 
   // Role badge text + color. A field team shows its team in the same
   // badge, e.g. "Field Team: Team Bravo".
-  // CHANGED: deactivated accounts keep showing their role (in gray).
+  // Deactivated accounts keep showing their role (in gray).
   function getRoleBadge(user: ManagedUser): {
     label: string;
     className: string;
@@ -611,7 +602,6 @@ export default function UserManagement({
   }
 
   // Account status badge (text, color, and whether to show a dot).
-  // CHANGED: handles "deactivated"
   function getStatusBadge(user: ManagedUser): {
     label: string;
     className: string;
@@ -657,7 +647,7 @@ export default function UserManagement({
         (user.fullName ?? "").toLowerCase().includes(search) ||
         (user.email ?? "").toLowerCase().includes(search);
 
-      // CHANGED: deactivated accounts still have a role, so they match too
+      // Deactivated accounts still have a role, so they match too
       const matchesRole =
         filterRole === "all" ||
         ((user.status === "approved" || user.status === "deactivated") &&
@@ -711,7 +701,7 @@ export default function UserManagement({
     approveRole === "field_worker" && !approveTeamId;
 
   // Action buttons, shared by the table and the mobile cards.
-  // CHANGED: pending/rejected -> Review, approved -> Edit + Deactivate,
+  // pending/rejected -> Review, approved -> Edit + Deactivate,
   // deactivated -> Reactivate. Delete is always available.
   function renderActions(user: ManagedUser, withLabels: boolean) {
     const fullWidth = withLabels ? "flex-1 gap-2 text-sm font-medium" : "";
@@ -1143,7 +1133,7 @@ export default function UserManagement({
                               </p>
                             ) : (
                               <p className="text-xs font-medium leading-5 text-amber-700">
-                                No email set. Edit to add one.
+                                No email set.
                               </p>
                             )}
 
@@ -1253,7 +1243,7 @@ export default function UserManagement({
                         </p>
                       ) : (
                         <p className="text-xs font-medium leading-5 text-amber-700">
-                          No email set. Edit to add one.
+                          No email set.
                         </p>
                       )}
 
@@ -1377,16 +1367,14 @@ export default function UserManagement({
                       id="edit-email"
                       type="email"
                       value={email}
-                      onChange={(event) => setEmail(event.target.value)}
-                      placeholder="Enter email address"
-                      required
-                      autoComplete="off"
-                      className={`${inputBase} px-3 py-2.5`}
+                      readOnly
+                      disabled
+                      className={`${inputBase} cursor-not-allowed bg-slate-100 px-3 py-2.5 text-slate-500`}
                     />
 
                     <p className="mt-1.5 text-xs text-slate-500">
-                      This is the email the user signs in with. Their password
-                      stays the same.
+                      Only the user can change their email, from their account
+                      menu. They must confirm the new email first.
                     </p>
                   </div>
 
@@ -1593,7 +1581,7 @@ export default function UserManagement({
           document.body
         )}
 
-      {/* NEW: Deactivate Confirmation */}
+      {/* Deactivate Confirmation */}
       {deactivateTarget &&
         createPortal(
           <div
@@ -1655,7 +1643,7 @@ export default function UserManagement({
           document.body
         )}
 
-      {/* NEW: Reactivate Confirmation */}
+      {/* Reactivate Confirmation */}
       {reactivateTarget &&
         createPortal(
           <div
